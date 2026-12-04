@@ -1,0 +1,7 @@
+target/
+alerts_photos/
+.classpath
+.project
+.settings/
+*.jar
+*.log

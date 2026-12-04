@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>BORDERGUARD AI - Command Dashboard</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Arial, sans-serif; }
+  body { display: flex; height: 100vh; background: #08121c; color: #e2e8f0; overflow: hidden; }
+
+  .sidebar { width: 230px; background: #0f2132; border-right: 1px solid #1e3a52; display: flex; flex-direction: column; padding: 20px 0; }
+  .brand { padding: 0 20px 24px; border-bottom: 1px solid #1e3a52; }
+  .brand h2 { color: #00e5ff; font-size: 18px; letter-spacing: 1px; }
+  .brand span { font-size: 11px; color: #00ff91; }
+  .nav-btn { background: none; border: none; color: #94a3b8; text-align: left; padding: 14px 24px; font-size: 15px; cursor: pointer; transition: 0.2s; }
+  .nav-btn:hover, .nav-btn.active { background: #16324a; color: #00e5ff; border-left: 4px solid #00e5ff; font-weight: 600; }
+
+  .main { flex: 1; padding: 24px; overflow-y: auto; position: relative; }
+  .tab { display: none; height: 100%; }
+  .tab.active { display: block; }
+  h1 { font-size: 22px; margin-bottom: 18px; color: #f8fafc; }
+
+  .overview-grid { display: grid; grid-template-columns: 1.4fr 1fr; gap: 20px; }
+  .card { background: #102638; border: 1px solid #1e3a52; border-radius: 10px; padding: 18px; }
+  .metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
+  .metric-box { background: #0b1b29; padding: 16px; border-radius: 8px; border-left: 4px solid #00e5ff; }
+  .metric-label { font-size: 12px; color: #94a3b8; text-transform: uppercase; }
+  .metric-val { font-size: 26px; font-weight: bold; margin-top: 6px; color: #fff; }
+
+  .cam-wrap { background: #000; border-radius: 8px; overflow: hidden; display: flex; justify-content: center; align-items: center; position: relative; }
+  .overview-cam { height: 320px; }
+  .full-cam { height: calc(100vh - 120px); width: 100%; }
+  canvas { width: 100%; height: 100%; object-fit: contain; }
+  .alert-banner { position: absolute; top: 15px; right: 15px; background: #dc2626; color: #fff; padding: 10px 18px; border-radius: 6px; font-weight: bold; display: none; animation: blink 0.6s infinite; z-index: 10; }
+  @keyframes blink { 50% { opacity: 0.4; } }
+
+  table { width: 100%; border-collapse: collapse; background: #102638; border-radius: 8px; overflow: hidden; }
+  th, td { padding: 12px 16px; text-align: left; border-bottom: 1px solid #1e3a52; }
+  th { background: #16324a; color: #00e5ff; }
+  .thumb { width: 96px; height: 72px; object-fit: cover; border-radius: 4px; border: 1px solid #00e5ff; cursor: pointer; }
+
+  .form-card { max-width: 500px; display: flex; flex-direction: column; gap: 14px; }
+  label { font-size: 13px; color: #94a3b8; }
+  input, select { width: 100%; padding: 10px; margin-top: 4px; background: #08121c; border: 1px solid #1e3a52; color: #fff; border-radius: 6px; }
+  button.primary { background: #007eaa; color: #fff; border: none; padding: 12px; border-radius: 6px; font-weight: bold; cursor: pointer; margin-top: 8px; }
+  button.primary:hover { background: #00bce5; }
+</style>
+</head>
+<body>
+
+<div class="sidebar">
+  <div class="brand">
+    <h2>BORDERGUARD AI</h2>
+    <span id="connStatus">CONNECTING SENSORS...</span>
+  </div>
+  <button class="nav-btn active" onclick="showTab('overview', this)">Overview</button>
+  <button class="nav-btn" onclick="showTab('camera', this)">Camera (Full Screen)</button>
+  <button class="nav-btn" onclick="showTab('alerts', this)">Alerts</button>
+  <button class="nav-btn" onclick="showTab('settings', this)">Settings</button>
+  <button class="nav-btn" onclick="showTab('profile', this)">Profile</button>
+</div>
+
+<div class="main">
+  <div id="overview" class="tab active">
+    <h1>Perimeter Overview</h1>
+    <div class="overview-grid">
+      <div class="card">
+        <h3 style="margin-bottom:10px;color:#00e5ff;">Live Sector Feed</h3>
+        <div class="cam-wrap overview-cam" id="miniCamHolder"></div>
+      </div>
+      <div class="card">
+        <h3 style="margin-bottom:14px;color:#00e5ff;">Real-Time Telemetry</h3>
+        <div class="metrics">
+          <div class="metric-box"><div class="metric-label">Temperature</div><div class="metric-val" id="valTemp">-- °C</div></div>
+          <div class="metric-box"><div class="metric-label">Humidity</div><div class="metric-val" id="valHum">-- %</div></div>
+          <div class="metric-box"><div class="metric-label">Object Distance</div><div class="metric-val" id="valDist">-- cm</div></div>
+          <div class="metric-box"><div class="metric-label">Motion / Vibration</div><div class="metric-val" id="valMotion">CLEAR</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="camera" class="tab">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+      <h1>Full-Screen Perimeter Tripwire</h1>
+      <button class="primary" style="margin:0;" onclick="document.getElementById('fullCamHolder').requestFullscreen()">Browser Fullscreen</button>
+    </div>
+    <div class="cam-wrap full-cam" id="fullCamHolder">
+      <div class="alert-banner" id="alertBanner">ALERT: BORDER LINE CROSSED!</div>
+      <canvas id="camCanvas" width="160" height="120"></canvas>
+    </div>
+  </div>
+
+  <div id="alerts" class="tab">
+    <h1>Intrusion & Sensor Alerts</h1>
+    <table>
+      <thead><tr><th>Time</th><th>Event</th><th>Snapshot</th></tr></thead>
+      <tbody id="alertsBody"></tbody>
+    </table>
+  </div>
+
+  <div id="settings" class="tab">
+    <h1>Border Line & System Settings</h1>
+    <div class="card form-card">
+      <div><label>ESP32-CAM IP Address</label><input id="setIp" type="text"></div>
+      <div><label>Border Line Orientation</label>
+        <select id="setOrient"><option value="vertical">Vertical Line</option><option value="horizontal">Horizontal Line</option></select>
+      </div>
+      <div><label>Border Line Position (5% - 95%)</label><input id="setPos" type="range" min="5" max="95"></div>
+      <div><label>Crossing Sensitivity (Lower = More Sensitive)</label><input id="setSens" type="number" min="10" max="150"></div>
+      <button class="primary" onclick="saveSettings()">Save Settings</button>
+    </div>
+  </div>
+
+  <div id="profile" class="tab">
+    <h1>Operator & Sector Profile</h1>
+    <div class="card form-card">
+      <div><label>Operator Name</label><input id="profName" type="text"></div>
+      <div><label>Deployment Place / Outpost</label><input id="profPlace" type="text"></div>
+      <div><label>Border Sector Number</label><input id="profBorder" type="text"></div>
+      <div><label>Assigned Role</label><input id="profRole" type="text"></div>
+      <button class="primary" onclick="saveProfile()">Update Profile</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('camCanvas');
+const ctx = canvas.getContext('2d', { alpha: false });
+const imgData = ctx.createImageData(160, 120);
+let appSettings = { cameraIp: '10.139.184.168', linePos: 50, orientation: 'vertical', sensitivity: 35 };
+let prevLineGray = [];
+let lastAlertTime = 0;
+let streamAbortController = null;
+let lastFrameTimestamp = 0;
+
+document.getElementById('miniCamHolder').appendChild(canvas);
+
+function showTab(id, btn) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+  btn.classList.add('active');
+
+  if (id === 'camera') document.getElementById('fullCamHolder').appendChild(canvas);
+  if (id === 'overview') document.getElementById('miniCamHolder').appendChild(canvas);
+  if (id === 'alerts') loadAlerts();
+}
+
+function processFrame(frame) {
+  lastFrameTimestamp = Date.now();
+  const px = imgData.data;
+  let out = 0;
+  for (let i = 0; i < frame.length; i += 2) {
+    const val = (frame[i] << 8) | frame[i + 1];
+    const r = (val >> 11) & 0x1F, g = (val >> 5) & 0x3F, b = val & 0x1F;
+    px[out++] = (r << 3) | (r >> 2);
+    px[out++] = (g << 2) | (g >> 4);
+    px[out++] = (b << 3) | (b >> 2);
+    px[out++] = 255;
+  }
+  ctx.putImageData(imgData, 0, 0);
+
+  const currGray = [];
+  let changedPixels = 0;
+  const posRatio = appSettings.linePos / 100;
+
+  if (appSettings.orientation === 'vertical') {
+    const x = Math.floor(160 * posRatio);
+    for (let y = 0; y < 120; y++) {
+      const idx = (y * 160 + x) * 4;
+      const gray = (px[idx] + px[idx+1] + px[idx+2]) / 3;
+      currGray.push(gray);
+      if (prevLineGray.length === 120 && Math.abs(gray - prevLineGray[y]) > appSettings.sensitivity) changedPixels++;
+    }
+    ctx.strokeStyle = '#ff1e1e';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 120); ctx.stroke();
+  } else {
+    const y = Math.floor(120 * posRatio);
+    for (let x = 0; x < 160; x++) {
+      const idx = (y * 160 + x) * 4;
+      const gray = (px[idx] + px[idx+1] + px[idx+2]) / 3;
+      currGray.push(gray);
+      if (prevLineGray.length === 160 && Math.abs(gray - prevLineGray[x]) > appSettings.sensitivity) changedPixels++;
+    }
+    ctx.strokeStyle = '#ff1e1e';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(160, y); ctx.stroke();
+  }
+
+  if (changedPixels > 12 && Date.now() - lastAlertTime > 4000) {
+    lastAlertTime = Date.now();
+    triggerLineAlert();
+  }
+  prevLineGray = currGray;
+}
+
+async function triggerLineAlert() {
+  const banner = document.getElementById('alertBanner');
+  banner.style.display = 'block';
+  setTimeout(() => banner.style.display = 'none', 3000);
+
+  const snapshot = canvas.toDataURL('image/png');
+  await fetch('/api/alerts', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reason: 'Border Line Crossed', image: snapshot })
+  });
+}
+
+async function startCameraStream() {
+  if (streamAbortController) {
+    streamAbortController.abort();
+  }
+  const frameSize = 160 * 120 * 2;
+
+  while (true) {
+    streamAbortController = new AbortController();
+    const buf = new Uint8Array(frameSize);
+    let offset = 0;
+    lastFrameTimestamp = Date.now();
+
+    const watchdog = setInterval(() => {
+      if (Date.now() - lastFrameTimestamp > 3500 && streamAbortController) {
+        streamAbortController.abort();
+      }
+    }, 1000);
+
+    try {
+      const res = await fetch('/api/stream?t=' + Date.now(), {
+        signal: streamAbortController.signal,
+        cache: 'no-store'
+      });
+      if (!res.ok || !res.body) throw new Error('Stream HTTP ' + res.status);
+
+      const reader = res.body.getReader();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        let pos = 0;
+        while (pos < value.length) {
+          const count = Math.min(frameSize - offset, value.length - pos);
+          buf.set(value.subarray(pos, pos + count), offset);
+          offset += count;
+          pos += count;
+          if (offset === frameSize) {
+            processFrame(buf);
+            offset = 0;
+          }
+        }
+      }
+    } catch (e) {
+    } finally {
+      clearInterval(watchdog);
+    }
+
+    await new Promise(r => setTimeout(r, 1000));
+  }
+}
+
+setInterval(async () => {
+  try {
+    const res = await fetch('/api/sensors', { cache: 'no-store' });
+    const data = await res.json();
+    const statusEl = document.getElementById('connStatus');
+    statusEl.textContent = data.connected ? 'WROOM SERIAL ONLINE' : 'WAITING FOR USB0...';
+    statusEl.style.color = data.connected ? '#00ff91' : '#facc15';
+
+    if (data.connected) {
+      const temp = Number(data.temperature ?? data.temp);
+      const hum  = Number(data.humidity ?? data.hum);
+      const dist = Number(data.distance ?? data.dist);
+      document.getElementById('valTemp').textContent = Number.isFinite(temp) ? temp.toFixed(1) + ' °C' : '-- °C';
+      document.getElementById('valHum').textContent  = Number.isFinite(hum)  ? hum.toFixed(1)  + ' %'  : '-- %';
+      document.getElementById('valDist').textContent = Number.isFinite(dist) ? dist.toFixed(1) + ' cm' : '-- cm';
+    }
+
+    const motionActive = data.pir === 1 || data.vibration === 1 || data.vib === 1;
+    const mEl = document.getElementById('valMotion');
+    mEl.textContent = motionActive ? 'DETECTED!' : 'CLEAR';
+    mEl.style.color = motionActive ? '#ff4d4d' : '#00ff91';
+  } catch (e) {}
+}, 1000);
+
+async function loadAlerts() {
+  const list = await (await fetch('/api/alerts')).json();
+  document.getElementById('alertsBody').innerHTML = list.map(a =>
+    `<tr><td>${a.time}</td><td style="color:#ff4d4d;font-weight:bold;">${a.reason}</td><td><img class="thumb" src="${a.photoUrl}"></td></tr>`
+  ).join('');
+}
+
+async function initData() {
+  appSettings = await (await fetch('/api/settings')).json();
+  document.getElementById('setIp').value = appSettings.cameraIp;
+  document.getElementById('setOrient').value = appSettings.orientation;
+  document.getElementById('setPos').value = appSettings.linePos;
+  document.getElementById('setSens').value = appSettings.sensitivity;
+
+  const prof = await (await fetch('/api/profile')).json();
+  document.getElementById('profName').value = prof.name;
+  document.getElementById('profPlace').value = prof.place;
+  document.getElementById('profBorder').value = prof.borderNumber;
+  document.getElementById('profRole').value = prof.role;
+
+  startCameraStream();
+}
+
+async function saveSettings() {
+  appSettings = {
+    cameraIp: document.getElementById('setIp').value.trim(),
+    orientation: document.getElementById('setOrient').value,
+    linePos: parseInt(document.getElementById('setPos').value),
+    sensitivity: parseInt(document.getElementById('setSens').value)
+  };
+  prevLineGray = [];
+  await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(appSettings) });
+  if (streamAbortController) streamAbortController.abort();
+  alert('Settings Saved!');
+}
+
+async function saveProfile() {
+  const prof = {
+    name: document.getElementById('profName').value,
+    place: document.getElementById('profPlace').value,
+    borderNumber: document.getElementById('profBorder').value,
+    role: document.getElementById('profRole').value
+  };
+  await fetch('/api/profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(prof) });
+  alert('Profile Updated!');
+}
+
+initData();
+</script>
+</body>
+</html>
