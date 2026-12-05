@@ -43,8 +43,8 @@ public class DashboardController {
         this.serialService = serialService;
         Files.createDirectories(Paths.get("alerts_photos"));
         settings.put("cameraIp", "10.139.184.168");
-        settings.put("wifiSsid", "V Planet");
-        settings.put("wifiPassword", "20112007");
+        settings.put("wifiSsid", "V Planet ");
+        settings.put("wifiPassword", "26112007");
         settings.put("linePos", 50);
         settings.put("orientation", "vertical");
         settings.put("sensitivity", 45);
