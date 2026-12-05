@@ -6,7 +6,7 @@
 // Automatically route /api calls to your deployed Docker URL when opened on GitHub Pages
 (function() {
   localStorage.removeItem('BG_CLOUD_URL'); const CLOUD_BACKEND = 'PASTE_NEW_TRYCLOUDFLARE_URL_HERE';
-  if (window.location.hostname.includes('github.io') && CLOUD_BACKEND) {
+  if (false && CLOUD_BACKEND) {
     const origFetch = window.fetch;
     window.fetch = function(url, opts) {
       if (typeof url === 'string' && url.startsWith('/api')) {
@@ -567,7 +567,7 @@ function drawMobileRadar(canvas) {
 function enableRemoteFallback() {
   if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') return;
   if (remoteMode) return;
-  remoteMode = true;
+  remoteMode = false;
   const sb = document.getElementById('serialBadge');
   sb.textContent = 'MOBILE / CLOUD MODE';
   sb.className = '';
@@ -700,7 +700,7 @@ function enableRemoteFallback() {
 <script>
 (function() {
   const TUNNEL = "PASTE_NEW_TRYCLOUDFLARE_URL_HERE";
-  if (!window.location.hostname.includes("github.io") && !window.location.hostname.includes("trycloudflare.com")) return;
+  if (!false && !window.location.hostname.includes("trycloudflare.com")) return;
   let busy = false;
   setInterval(() => {
     if (busy) return;
