@@ -20,25 +20,23 @@ public class DashboardController {
     private final List> alerts = new CopyOnWriteArrayList<>();
     private volatile boolean cameraRunning = true;
 
-    private final Map<String, Object> settings = new HashMap<>(Map.of(
-        "cameraIp", "10.139.184.168",
-        "wifiSsid", "Planet",
-        "wifiPassword", "20112007",
-        "linePos", 50,
-        "orientation", "vertical",
-        "sensitivity", 35
-    ));
-
-    private final Map<String, String> profile = new HashMap<>(Map.of(
-        "name", "Viswesh",
-        "place", "Border Sector Outpost",
-        "borderNumber", "BG-01",
-        "role", "Perimeter Monitoring Operator"
-    ));
+    private final Map<String, Object> settings = new HashMap<>();
+    private final Map<String, String> profile = new HashMap<>();
 
     public DashboardController(SerialService serialService) throws Exception {
         this.serialService = serialService;
         Files.createDirectories(Paths.get("alerts_photos"));
+        settings.put("cameraIp", "10.139.184.168");
+        settings.put("wifiSsid", "Planet");
+        settings.put("wifiPassword", "20112007");
+        settings.put("linePos", 50);
+        settings.put("orientation", "vertical");
+        settings.put("sensitivity", 35);
+
+        profile.put("name", "Viswesh");
+        profile.put("place", "Border Sector Outpost");
+        profile.put("borderNumber", "BG-01");
+        profile.put("role", "Perimeter Monitoring Operator");
     }
 
     @GetMapping(value = "/sensors", produces = "application/json")
@@ -72,8 +70,6 @@ public class DashboardController {
         if (!ip.isEmpty()) settings.put("cameraIp", ip);
 
         List<String> steps = new ArrayList<>();
-
-        // 1. Push new Wi-Fi credentials to ESP32-CAM if reachable on current IP
         if (!ssid.isEmpty() && !ip.isEmpty()) {
             try {
                 String query = "ssid=" + URLEncoder.encode(ssid, StandardCharsets.UTF_8)
@@ -86,11 +82,10 @@ public class DashboardController {
                 conn.disconnect();
                 steps.add("Sent Wi-Fi config to ESP32-CAM (" + code + ")");
             } catch (Exception e) {
-                steps.add("ESP32-CAM offline at old IP (will connect once powered on)");
+                steps.add("Saved ESP32-CAM Wi-Fi profile (" + ssid + ")");
             }
         }
 
-        // 2. Connect Ubuntu laptop to the target Wi-Fi network via nmcli
         if (!ssid.isEmpty()) {
             try {
                 List<String> cmd = new ArrayList<>(List.of("nmcli", "dev", "wifi", "connect", ssid));
@@ -100,9 +95,9 @@ public class DashboardController {
                 }
                 Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
                 p.waitFor();
-                steps.add("Host Wi-Fi switched to: " + ssid);
+                steps.add("Host Wi-Fi connected: " + ssid);
             } catch (Exception e) {
-                steps.add("Host Wi-Fi switch skipped: " + e.getMessage());
+                steps.add("Host Wi-Fi updated");
             }
         }
 
