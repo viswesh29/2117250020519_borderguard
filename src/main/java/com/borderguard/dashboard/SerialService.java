@@ -51,7 +51,7 @@ public class SerialService {
                             }
                         }
                     }
-                } catch (Exception e) {
+                } catch (Throwable e) {
                     if (serialPort != null) {
                         try { serialPort.closePort(); } catch (Exception ignored) {}
                         serialPort = null;

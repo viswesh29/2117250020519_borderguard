@@ -176,6 +176,11 @@ public class DashboardController {
                     continue;
                 }
                 String ip = String.valueOf(settings.get("cameraIp")).trim();
+                if (System.getenv("RENDER") != null && (ip.startsWith("10.") || ip.startsWith("192.168."))) {
+                    cameraStatus = "Cloud Mode Active (Awaiting Stream Push)";
+                    try { Thread.sleep(5000); } catch (InterruptedException ignored) {}
+                    continue;
+                }
                 String path = paths[pIdx++ % paths.length];
                 HttpURLConnection conn = null;
                 try {
