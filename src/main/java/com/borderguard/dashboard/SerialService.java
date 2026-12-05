@@ -24,7 +24,7 @@ public class SerialService {
                         SerialPort[] ports = SerialPort.getCommPorts();
                         for (SerialPort p : ports) {
                             String name = p.getSystemPortName();
-                            if (name.contains("USB1") || name.contains("USB0") || name.contains("ACM")) {
+                            if (name.contains("USB0") || name.contains("USB0") || name.contains("ACM")) {
                                 p.setBaudRate(115200);
                                 p.setComPortTimeouts(SerialPort.TIMEOUT_READ_SEMI_BLOCKING, 500, 0);
                                 if (p.openPort()) {

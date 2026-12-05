@@ -17,7 +17,7 @@ public class DashboardApplication {
     }
 
     @EventListener(ApplicationReadyEvent.class)
-    public void openBrowserAfterStartup() {
+    public void openBrowserAfterStartup() { try { if (java.awt.GraphicsEnvironment.isHeadless()) return;
         String url = "http://localhost:8080";
         try {
             if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
@@ -30,5 +30,5 @@ public class DashboardApplication {
                 new ProcessBuilder("xdg-open", url).start();
             } catch (Exception ignored) {}
         }
-    }
+    } catch (Throwable ignored) {} }
 }
