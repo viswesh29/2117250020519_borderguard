@@ -5,7 +5,7 @@
 <script>
 // Automatically route /api calls to your deployed Docker URL when opened on GitHub Pages
 (function() {
-  localStorage.removeItem('BG_CLOUD_URL'); const CLOUD_BACKEND = 'PASTE_NEW_TRYCLOUDFLARE_URL_HERE';
+  localStorage.removeItem('BG_CLOUD_URL'); const CLOUD_BACKEND = 'https://instance-pierce-clothes-investing.trycloudflare.com';
   if (false && CLOUD_BACKEND) {
     const origFetch = window.fetch;
     window.fetch = function(url, opts) {
