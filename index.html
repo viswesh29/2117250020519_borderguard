@@ -8,7 +8,7 @@
 <script>
 // Automatically route /api calls to your deployed Docker URL when opened on GitHub Pages
 (function() {
-  localStorage.removeItem('BG_CLOUD_URL'); const CLOUD_BACKEND = 'https://specifics-dramatic-wants-worship.trycloudflare.com';
+  localStorage.removeItem('BG_CLOUD_URL'); const CLOUD_BACKEND = 'https://distinguished-copies-paintball-hosting.trycloudflare.com';
   if (CLOUD_BACKEND) {
     const origFetch = window.fetch;
     window.fetch = function(url, opts) {
@@ -407,7 +407,7 @@
   }, 1000);
 
   async function controlCamera(start) {
-    await fetch('/api/camera/state', {
+    await fetch(window.API_BASE + '/api/camera/state', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ running: start })
@@ -445,7 +445,7 @@
   async function autoDiscoverCam() {
     const statusEl = document.getElementById('wifiStatusMsg');
     statusEl.textContent = 'Scanning V-Planet subnet for ESP32-CAM...';
-    const res = await fetch('/api/camera/discover');
+    const res = await fetch(window.API_BASE + '/api/camera/discover');
     const data = await res.json();
     if (data.found) {
       document.getElementById('setCameraIp').value = data.cameraIp;
@@ -464,7 +464,7 @@
     const statusEl = document.getElementById('wifiStatusMsg');
     statusEl.textContent = 'Connecting to ESP32-CAM Wi-Fi...';
 
-    const res = await fetch('/api/camera/wifi', {
+    const res = await fetch(window.API_BASE + '/api/camera/wifi', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ wifiSsid, wifiPassword, cameraIp })
@@ -480,7 +480,7 @@
     const linePos = Number(document.getElementById('setLinePos').value || 50);
     const sensitivity = Number(document.getElementById('setSens').value || 35);
     document.getElementById('borderLine').style.left = linePos + '%';
-    await fetch('/api/settings', {
+    await fetch(window.API_BASE + '/api/settings', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ linePos, sensitivity })
@@ -489,7 +489,7 @@
 
   async function loadInitialSettings() {
     try {
-      const s = await (await fetch('/api/settings')).json();
+      const s = await (await fetch(window.API_BASE + '/api/settings')).json();
       document.getElementById('setWifiSsid').value = s.wifiSsid || 'Planet';
       document.getElementById('setWifiPass').value = s.wifiPassword || '';
       document.getElementById('setCameraIp').value = s.cameraIp || '';
@@ -507,7 +507,7 @@
     c.width = img.naturalWidth || 320;
     c.height = img.naturalHeight || 240;
     try { c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); } catch (e) {}
-    await fetch('/api/alerts', {
+    await fetch(window.API_BASE + '/api/alerts', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ reason: 'Manual / Perimeter Breach', image: c.toDataURL('image/png') })
@@ -516,7 +516,7 @@
   }
 
   async function loadAlerts() {
-    const list = await (await fetch('/api/alerts')).json();
+    const list = await (await fetch(window.API_BASE + '/api/alerts')).json();
     const box = document.getElementById('alertsContainer');
     box.innerHTML = list.map(a => `
       <div class="tile">
@@ -528,7 +528,7 @@
   }
 
   async function saveProfile() {
-    await fetch('/api/profile', {
+    await fetch(window.API_BASE + '/api/profile', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -543,7 +543,7 @@
 let remoteMode = false;
 let remoteCamOn = true;
 
-function ////drawMobileRadar(canvas) {
+function drawMobileRadar(canvas) {
   if (!canvas) return;
   const ctx = canvas.getContext('2d');
   let a = 0;
@@ -688,7 +688,7 @@ function enableRemoteFallback() {
   async function refreshAlerts() {
     try {
       syncRedLines();
-      const res = await fetch('/api/alerts', { cache: 'no-store' });
+      const res = await fetch(window.API_BASE + '/api/alerts', { cache: 'no-store' });
       const list = await res.json();
       if (!Array.isArray(list)) return;
 
