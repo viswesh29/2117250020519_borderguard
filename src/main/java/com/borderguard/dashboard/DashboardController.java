@@ -194,28 +194,25 @@ public class DashboardController {
         }
     }
 
-    private String scanSubnetForCamera(String currentIp) {
+    private java.util.List<String> resolveCandidateIps() {
+        LinkedHashSet<String> ips = new LinkedHashSet<>();
+        String serialIp = serialService.getDetectedCameraIp();
+        if (serialIp != null && !serialIp.isBlank()) {
+            settings.put("cameraIp", serialIp);
+            ips.add(serialIp);
+        }
+        ips.add(String.valueOf(settings.get("cameraIp")).trim());
         try {
-            String prefix = currentIp.contains(".") ? currentIp.substring(0, currentIp.lastIndexOf('.') + 1) : "10.139.184.";
-            for (int i = 1; i <= 254; i++) {
-                String testIp = prefix + i;
-                try (Socket sock = new Socket()) {
-                    sock.connect(new InetSocketAddress(testIp, 80), 80);
-                    HttpURLConnection c = (HttpURLConnection) new URL("http://" + testIp + "/").openConnection();
-                    c.setConnectTimeout(250);
-                    c.setReadTimeout(250);
-                    if (c.getResponseCode() == 200) {
-                        String body = new String(c.getInputStream().readAllBytes(), StandardCharsets.UTF_8).toLowerCase();
-                        c.disconnect();
-                        if (body.contains("cam") || body.contains("stream") || body.contains("esp32") || body.contains("mjpeg")) {
-                            settings.put("cameraIp", testIp);
-                            return testIp;
-                        }
-                    }
-                } catch (Exception ignored) {}
+            Process p = new ProcessBuilder("ip", "neigh").start();
+            String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            for (String line : out.split("\n")) {
+                String[] parts = line.trim().split("\\s+");
+                if (parts.length > 0 && parts[0].matches("\\d+\\.\\d+\\.\\d+\\.\\d+")) {
+                    ips.add(parts[0]);
+                }
             }
         } catch (Exception ignored) {}
-        return currentIp;
+        return new ArrayList<>(ips);
     }
 
     private synchronized void startCameraWorker() {
@@ -228,83 +225,83 @@ public class DashboardController {
                     try { Thread.sleep(200); } catch (InterruptedException ignored) {}
                     continue;
                 }
-                String ip = String.valueOf(settings.get("cameraIp")).trim();
-                String[] candidates = {
-                    "http://" + ip + ":81/stream",
-                    "http://" + ip + "/stream",
-                    "http://" + ip + "/mjpeg/1",
-                    "http://" + ip + "/"
-                };
-                boolean connectedStream = false;
 
-                for (String targetUrl : candidates) {
+                for (String ip : resolveCandidateIps()) {
                     if (!cameraRunning) break;
-                    HttpURLConnection conn = null;
-                    try {
-                        conn = (HttpURLConnection) new URL(targetUrl).openConnection();
-                        conn.setConnectTimeout(1500);
-                        conn.setReadTimeout(3000);
-                        if (conn.getResponseCode() != 200) continue;
+                    String[] candidates = {
+                        "http://" + ip + ":81/stream",
+                        "http://" + ip + "/stream",
+                        "http://" + ip + "/mjpeg/1",
+                        "http://" + ip + "/"
+                    };
 
-                        String ctype = String.valueOf(conn.getContentType()).toLowerCase();
-                        if (ctype.contains("text/html")) continue;
+                    for (String targetUrl : candidates) {
+                        if (!cameraRunning) break;
+                        HttpURLConnection conn = null;
+                        try {
+                            conn = (HttpURLConnection) new URL(targetUrl).openConnection();
+                            conn.setConnectTimeout(1200);
+                            conn.setReadTimeout(3000);
+                            if (conn.getResponseCode() != 200) continue;
 
-                        connectedStream = true;
-                        if (ctype.contains("multipart") || ctype.contains("jpeg") || ctype.contains("mjpeg")) {
-                            try (BufferedInputStream bis = new BufferedInputStream(conn.getInputStream(), 65536)) {
-                                ByteArrayOutputStream jpegBuf = new ByteArrayOutputStream(32768);
-                                int prevB = -1, curB;
-                                boolean inJpeg = false;
-                                while (cameraRunning && (curB = bis.read()) != -1) {
-                                    if (!inJpeg) {
-                                        if (prevB == 0xFF && curB == 0xD8) {
-                                            inJpeg = true;
-                                            jpegBuf.reset();
-                                            jpegBuf.write(0xFF);
-                                            jpegBuf.write(0xD8);
+                            String ctype = String.valueOf(conn.getContentType()).toLowerCase();
+                            if (ctype.contains("text/html")) continue;
+
+                            settings.put("cameraIp", ip);
+                            if (ctype.contains("multipart") || ctype.contains("jpeg") || ctype.contains("mjpeg")) {
+                                try (BufferedInputStream bis = new BufferedInputStream(conn.getInputStream(), 65536)) {
+                                    ByteArrayOutputStream jpegBuf = new ByteArrayOutputStream(32768);
+                                    int prevB = -1, curB;
+                                    boolean inJpeg = false;
+                                    while (cameraRunning && (curB = bis.read()) != -1) {
+                                        if (!inJpeg) {
+                                            if (prevB == 0xFF && curB == 0xD8) {
+                                                inJpeg = true;
+                                                jpegBuf.reset();
+                                                jpegBuf.write(0xFF);
+                                                jpegBuf.write(0xD8);
+                                            }
+                                        } else {
+                                            jpegBuf.write(curB);
+                                            if (prevB == 0xFF && curB == 0xD9) {
+                                                inJpeg = false;
+                                                publishFrame(jpegBuf.toByteArray(), "LIVE MJPEG (" + targetUrl + ")");
+                                            }
                                         }
-                                    } else {
-                                        jpegBuf.write(curB);
-                                        if (prevB == 0xFF && curB == 0xD9) {
-                                            inJpeg = false;
-                                            publishFrame(jpegBuf.toByteArray(), "LIVE MJPEG (" + targetUrl + ")");
-                                        }
+                                        prevB = curB;
                                     }
-                                    prevB = curB;
+                                }
+                            } else {
+                                try (DataInputStream din = new DataInputStream(new BufferedInputStream(conn.getInputStream(), 32768))) {
+                                    byte[] frameBuf = new byte[FRAME_BYTES];
+                                    while (cameraRunning) {
+                                        din.readFully(frameBuf);
+                                        BufferedImage img = decodeRgb565(frameBuf, W, H);
+                                        publishFrame(encodeFastJpeg(img, 0.78f), "LIVE RGB (" + targetUrl + ")");
+                                    }
                                 }
                             }
-                        } else {
-                            try (DataInputStream din = new DataInputStream(new BufferedInputStream(conn.getInputStream(), 32768))) {
-                                byte[] frameBuf = new byte[FRAME_BYTES];
-                                while (cameraRunning) {
-                                    din.readFully(frameBuf);
-                                    BufferedImage img = decodeRgb565(frameBuf, W, H);
-                                    publishFrame(encodeFastJpeg(img, 0.78f), "LIVE RGB (" + targetUrl + ")");
-                                }
-                            }
+                        } catch (Exception ignored) {
+                        } finally {
+                            if (conn != null) conn.disconnect();
                         }
-                    } catch (Exception ignored) {
-                    } finally {
-                        if (conn != null) conn.disconnect();
                     }
-                }
 
-                // Fallback: fast single-frame JPEG polling (/capture or /jpg) if camera does not serve MJPEG stream
-                if (!connectedStream && cameraRunning) {
                     for (String snapPath : new String[]{"/capture", "/jpg"}) {
                         String snapUrl = "http://" + ip + snapPath;
                         try {
                             HttpURLConnection test = (HttpURLConnection) new URL(snapUrl).openConnection();
-                            test.setConnectTimeout(1500);
+                            test.setConnectTimeout(1000);
                             test.setReadTimeout(2000);
                             if (test.getResponseCode() == 200) {
                                 byte[] first = test.getInputStream().readAllBytes();
                                 test.disconnect();
                                 if (first.length > 500) {
+                                    settings.put("cameraIp", ip);
                                     publishFrame(first, "LIVE SNAPSHOT (" + snapUrl + ")");
                                     while (cameraRunning) {
                                         HttpURLConnection sc = (HttpURLConnection) new URL(snapUrl).openConnection();
-                                        sc.setConnectTimeout(1500);
+                                        sc.setConnectTimeout(1000);
                                         sc.setReadTimeout(2000);
                                         byte[] bytes = sc.getInputStream().readAllBytes();
                                         sc.disconnect();
@@ -319,9 +316,8 @@ public class DashboardController {
                     }
                 }
 
-                cameraStatus = "Scanning subnet for ESP32-CAM...";
-                scanSubnetForCamera(ip);
-                try { Thread.sleep(250); } catch (InterruptedException ignored) {}
+                cameraStatus = "Awaiting ESP32-CAM on Wi-Fi...";
+                try { Thread.sleep(400); } catch (InterruptedException ignored) {}
             }
         }, "ESP32-CAM-FastTracker");
         readerThread.setDaemon(true);
@@ -344,7 +340,7 @@ public class DashboardController {
     public Map getCameraState() {
         return Map.of(
             "running", cameraRunning,
-            "hasFrame", latestJpeg != null,
+ "hasFrame", latestJpeg != null,
             "lastAlertTime", lastAlertTimestamp,
             "status", cameraStatus,
             "cameraIp", settings.get("cameraIp"),
@@ -354,8 +350,9 @@ public class DashboardController {
 
     @GetMapping("/camera/discover")
     public Map discoverCamera() {
-        String currentIp = String.valueOf(settings.getOrDefault("cameraIp", "10.139.184.168"));
-        return Map.of("found", true, "cameraIp", currentIp);
+        java.util.List<String> ips = resolveCandidateIps();
+        String ip = ips.isEmpty() ? String.valueOf(settings.get("cameraIp")) : ips.get(0);
+        return Map.of("found", true, "cameraIp", ip);
     }
 
     @PostMapping("/camera/wifi")

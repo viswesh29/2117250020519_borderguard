@@ -6,84 +6,100 @@ import jakarta.annotation.PreDestroy;
 import org.springframework.stereotype.Service;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Service
 public class SerialService {
 
-    private volatile SerialPort serialPort;
+    private volatile SerialPort wroomPort;
     private volatile String latestSensorJson = "{\"temperature\":0.0,\"humidity\":0.0,\"distance\":0.0,\"pir\":0,\"serialConnected\":false}";
+    private volatile String detectedCameraIp = null;
     private volatile boolean running = true;
+    private final Set<String> activePorts = ConcurrentHashMap.newKeySet();
+    private static final Pattern IP_PATTERN = Pattern.compile("http://(\\d+\\.\\d+\\.\\d+\\.\\d+)");
 
     @PostConstruct
-    public void startSerialReader() {
-        Thread t = new Thread(() -> {
-            StringBuilder lineBuf = new StringBuilder();
+    public void startSerialManager() {
+        Thread supervisor = new Thread(() -> {
             while (running) {
                 try {
-                    SerialPort[] ports = SerialPort.getCommPorts();
-                    for (SerialPort p : ports) {
-                        if (!running) break;
-                        String name = p.getSystemPortName();
-                        if (!name.contains("USB") && !name.contains("ACM")) continue;
-                        p.setBaudRate(115200);
-                        p.setComPortTimeouts(SerialPort.TIMEOUT_READ_SEMI_BLOCKING, 500, 0);
-                        if (!p.openPort()) continue;
-
-                        lineBuf.setLength(0);
-                        long probeDeadline = System.currentTimeMillis() + 5000;
-                        long lastValidJson = 0;
-                        InputStream in = p.getInputStream();
-
-                        while (running && p.isOpen()) {
-                            int b = in.read();
-                            if (b == -1) {
-                                if (lastValidJson == 0 && System.currentTimeMillis() > probeDeadline) break;
-                                if (lastValidJson > 0 && System.currentTimeMillis() - lastValidJson > 6000) break;
-                                continue;
-                            }
-                            char c = (char) b;
-                            if (c == '\n') {
-                                String line = lineBuf.toString().trim();
-                                lineBuf.setLength(0);
-                                if (line.startsWith("{") && line.endsWith("}")) {
-                                    serialPort = p;
-                                    lastValidJson = System.currentTimeMillis();
-                                    if (!line.contains("serialConnected")) {
-                                        line = line.substring(0, line.length() - 1) + ",\"serialConnected\":true}";
-                                    }
-                                    latestSensorJson = line;
-                                }
-                            } else if (c != '\r') {
-                                lineBuf.append(c);
-                            }
-                            if (lastValidJson == 0 && System.currentTimeMillis() > probeDeadline) break;
+                    for (SerialPort p : SerialPort.getCommPorts()) {
+                        String sysName = p.getSystemPortName();
+                        if ((sysName.contains("USB") || sysName.contains("ACM")) && activePorts.add(sysName)) {
+                            startPortWorker(p, sysName);
                         }
-                        try { p.closePort(); } catch (Exception ignored) {}
-                        if (serialPort == p) serialPort = null;
                     }
-                } catch (Throwable e) {
-                    if (serialPort != null) {
-                        try { serialPort.closePort(); } catch (Exception ignored) {}
-                        serialPort = null;
+                } catch (Throwable ignored) {}
+                try { Thread.sleep(1500); } catch (InterruptedException ignored) {}
+            }
+        }, "Serial-Port-Supervisor");
+        supervisor.setDaemon(true);
+        supervisor.start();
+    }
+
+    private void startPortWorker(SerialPort port, String sysName) {
+        Thread worker = new Thread(() -> {
+            StringBuilder lineBuf = new StringBuilder();
+            try {
+                port.setBaudRate(115200);
+                port.setComPortTimeouts(SerialPort.TIMEOUT_READ_SEMI_BLOCKING, 500, 0);
+                if (!port.openPort()) return;
+                port.clearDTR();
+                port.clearRTS();
+
+                InputStream in = port.getInputStream();
+                while (running && port.isOpen()) {
+                    int b = in.read();
+                    if (b == -1) continue;
+                    char c = (char) b;
+                    if (c == '\n') {
+                        String line = lineBuf.toString().trim();
+                        lineBuf.setLength(0);
+                        if (line.startsWith("{") && line.endsWith("}")) {
+                            wroomPort = port;
+                            if (!line.contains("serialConnected")) {
+                                line = line.substring(0, line.length() - 1) + ",\"serialConnected\":true}";
+                            }
+                            latestSensorJson = line;
+                        } else if (line.contains("http://")) {
+                            Matcher m = IP_PATTERN.matcher(line);
+                            if (m.find()) {
+                                detectedCameraIp = m.group(1);
+                            }
+                        }
+                    } else if (c != '\r') {
+                        lineBuf.append(c);
                     }
                 }
-                try { Thread.sleep(500); } catch (InterruptedException ignored) {}
+            } catch (Throwable ignored) {
+            } finally {
+                try { port.closePort(); } catch (Exception ignored) {}
+                if (wroomPort == port) wroomPort = null;
+                activePorts.remove(sysName);
             }
-        }, "ESP32-WROOM-Serial");
-        t.setDaemon(true);
-        t.start();
+        }, "USB-Reader-" + sysName);
+        worker.setDaemon(true);
+        worker.start();
     }
 
     public String getLatestSensorJson() {
         return latestSensorJson;
     }
 
+    public String getDetectedCameraIp() {
+        return detectedCameraIp;
+    }
+
     public void triggerHardwareAlarm() {
         try {
-            if (serialPort != null && serialPort.isOpen()) {
+            SerialPort p = wroomPort;
+            if (p != null && p.isOpen()) {
                 byte[] msg = "ALARM_ON\nBUZZER_ON\nALARM\n1\n".getBytes(StandardCharsets.UTF_8);
-                serialPort.writeBytes(msg, msg.length);
-                serialPort.flushIOBuffers();
+                p.writeBytes(msg, msg.length);
+                p.flushIOBuffers();
             }
         } catch (Exception ignored) {}
     }
@@ -91,8 +107,8 @@ public class SerialService {
     @PreDestroy
     public void stop() {
         running = false;
-        if (serialPort != null && serialPort.isOpen()) {
-            serialPort.closePort();
+        if (wroomPort != null && wroomPort.isOpen()) {
+            wroomPort.closePort();
         }
     }
 }
