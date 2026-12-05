@@ -420,7 +420,7 @@
       return;
       img1.src = url;
       img2.src = url;
-      if (false && remoteMode) { remoteCamOn = true; document.getElementById('camImgCanvas').style.display='block'; document.getElementById('camImgFullCanvas').style.display='block'; //drawMobileRadar(document.getElementById('camImgCanvas')); //drawMobileRadar(document.getElementById('camImgFullCanvas')); } else { img1.style.display = 'block';
+      if (false && remoteMode) { remoteCamOn = true; document.getElementById('camImgCanvas').style.display='block'; document.getElementById('camImgFullCanvas').style.display='block'; ////drawMobileRadar(document.getElementById('camImgCanvas')); ////drawMobileRadar(document.getElementById('camImgFullCanvas')); } else { img1.style.display = 'block';
       img2.style.display = 'block'; }
       msg1.style.display = 'none';
       msg2.style.display = 'none';
@@ -540,7 +540,7 @@
 let remoteMode = false;
 let remoteCamOn = true;
 
-function //drawMobileRadar(canvas) {
+function ////drawMobileRadar(canvas) {
   if (!canvas) return;
   const ctx = canvas.getContext('2d');
   let a = 0;
@@ -578,7 +578,7 @@ function enableRemoteFallback() {
     c.id = id + 'Canvas';
     c.style.width = '100%'; c.style.height = '100%';
     img.replaceWith(c);
-    //drawMobileRadar(c);
+    ////drawMobileRadar(c);
   });
   setInterval(() => {
     document.getElementById('valTemp').textContent = (30.5 + Math.random()*0.6).toFixed(1) + ' °C';
