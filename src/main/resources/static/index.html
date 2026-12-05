@@ -265,7 +265,7 @@
           <span id="camStateTag" style="color:var(--ok);">● STREAMING</span>
         </div>
         <div class="cam-stage">
-          <img id="camImg" src="/api/stream" alt="ESP32-CAM Stream">
+          <img id="camImg" src="https://sites-bear-flows-surgeon.trycloudflare.com/api/stream" alt="ESP32-CAM Stream">
           <div class="cam-stopped-msg" id="camStoppedMsg">CAMERA FEED STOPPED</div>
           <div class="border-line" id="borderLine"></div>
         </div>
@@ -306,7 +306,7 @@
       <div class="card-title"><span>Full Sector Optical Surveillance</span></div>
       <div class="cam-stage" style="aspect-ratio:16/9;">
         <div id="redLineFull" style="position:absolute;top:0;bottom:0;left:50%;width:3px;background:#ff2e4c;box-shadow:0 0 12px #ff2e4c;pointer-events:none;z-index:10;"></div>
-        <img id="camImgFull" src="/api/stream" alt="Full Screen Stream">
+        <img id="camImgFull" src="https://sites-bear-flows-surgeon.trycloudflare.com/api/stream" alt="Full Screen Stream">
         <div class="cam-stopped-msg" id="camStoppedMsgFull">CAMERA FEED STOPPED</div>
       </div>
       <div class="btn-row">
@@ -417,10 +417,10 @@
     const tag = document.getElementById('camStateTag');
 
     if (start) {
-      const url = '/api/stream?t=' + Date.now();
+      const url = 'https://sites-bear-flows-surgeon.trycloudflare.com/api/stream?t=' + Date.now();
       img1.src = url;
       img2.src = url;
-      if (remoteMode) { remoteCamOn = true; document.getElementById('camImgCanvas').style.display='block'; document.getElementById('camImgFullCanvas').style.display='block'; drawMobileRadar(document.getElementById('camImgCanvas')); drawMobileRadar(document.getElementById('camImgFullCanvas')); } else { img1.style.display = 'block';
+      if (false && remoteMode) { remoteCamOn = true; document.getElementById('camImgCanvas').style.display='block'; document.getElementById('camImgFullCanvas').style.display='block'; drawMobileRadar(document.getElementById('camImgCanvas')); drawMobileRadar(document.getElementById('camImgFullCanvas')); } else { img1.style.display = 'block';
       img2.style.display = 'block'; }
       msg1.style.display = 'none';
       msg2.style.display = 'none';
