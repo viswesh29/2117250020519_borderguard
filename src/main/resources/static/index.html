@@ -698,7 +698,7 @@ function enableRemoteFallback() {
       }
       knownAlertCount = list.length;
 
-      const container = document.getElementById('alertsGrid') || document.getElementById('alertsList') || document.querySelector('#alerts .grid');
+      const container = document.getElementById('alertsContainer') || document.getElementById('alertsGrid') || document.getElementById('alertsList');
       if (container) {
         container.innerHTML = list.length === 0
           ? '<div style="color:#94a3b8;padding:12px;">No red-line crossings detected yet.</div>'

@@ -71,7 +71,7 @@ public class SerialService {
     public void triggerHardwareAlarm() {
         try {
             if (serialPort != null && serialPort.isOpen()) {
-                byte[] msg = "ALARM\n1\nBUZZER\n".getBytes(StandardCharsets.UTF_8);
+                byte[] msg = "ALARM_ON\nBUZZER_ON\nALARM\n1\n{\"buzzer\":1}\n".getBytes(StandardCharsets.UTF_8);
                 serialPort.writeBytes(msg, msg.length);
                 serialPort.flushIOBuffers();
             }

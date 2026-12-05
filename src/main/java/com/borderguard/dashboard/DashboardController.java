@@ -84,6 +84,9 @@ public class DashboardController {
         return baos.toByteArray();
     }
 
+    private int[] prevFullGray = null;
+    private int prevPrevDim = 0;
+
     private void checkRedLineCrossing(BufferedImage img) {
         int w = img.getWidth();
         int h = img.getHeight();
@@ -91,34 +94,56 @@ public class DashboardController {
         String orient = String.valueOf(settings.getOrDefault("orientation", "vertical"));
         int sens = Integer.parseInt(String.valueOf(settings.getOrDefault("sensitivity", 45)));
 
-        int[] currStrip;
-        if ("horizontal".equalsIgnoreCase(orient)) {
-            int y = Math.max(2, Math.min(h - 3, (posPct * h) / 100));
-            currStrip = img.getRGB(0, y - 2, w, 5, null, 0, w);
-        } else {
-            int x = Math.max(2, Math.min(w - 3, (posPct * w) / 100));
-            currStrip = img.getRGB(x - 2, 0, 5, h, null, 0, 5);
+        int[] rgb = img.getRGB(0, 0, w, h, null, 0, w);
+        int[] gray = new int[rgb.length];
+        for (int i = 0; i < rgb.length; i++) {
+            int p = rgb[i];
+            gray[i] = (((p >> 16) & 0xFF) + ((p >> 8) & 0xFF) + (p & 0xFF)) / 3;
         }
 
-        if (prevLineStrip != null && prevLineStrip.length == currStrip.length) {
-            int moved = 0;
-            int threshold = Math.max(15, 65 - sens);
-            for (int i = 0; i < currStrip.length; i++) {
-                int c1 = prevLineStrip[i];
-                int c2 = currStrip[i];
-                int dr = Math.abs(((c1 >> 16) & 0xFF) - ((c2 >> 16) & 0xFF));
-                int dg = Math.abs(((c1 >> 8) & 0xFF) - ((c2 >> 8) & 0xFF));
-                int db = Math.abs((c1 & 0xFF) - (c2 & 0xFF));
-                if ((dr + dg + db) / 3 > threshold) moved++;
+        int dim = w * 10000 + h;
+        if (prevFullGray != null && prevPrevDim == dim) {
+            int thresh = Math.max(12, 58 - sens);
+            int minX = w, minY = h, maxX = 0, maxY = 0, movedCount = 0;
+            for (int y = 0; y < h; y++) {
+                int row = y * w;
+                for (int x = 0; x < w; x++) {
+                    if (Math.abs(gray[row + x] - prevFullGray[row + x]) > thresh) {
+                        movedCount++;
+                        if (x < minX) minX = x;
+                        if (x > maxX) maxX = x;
+                        if (y < minY) minY = y;
+                        if (y > maxY) maxY = y;
+                    }
+                }
             }
-            double ratio = (double) moved / currStrip.length;
-            long now = System.currentTimeMillis();
-            if (ratio > 0.07 && (now - lastAlertTimestamp) > 3000) {
-                lastAlertTimestamp = now;
-                saveIntrusionAlertFromFrame(img, posPct, orient);
+
+            if (movedCount > Math.max(18, (w * h) / 220)) {
+                // Draw fast live tracking box on the frame
+                Graphics2D g = img.createGraphics();
+                g.setColor(new Color(34, 197, 94));
+                g.setStroke(new BasicStroke(2f));
+                g.drawRect(minX, minY, Math.max(4, maxX - minX), Math.max(4, maxY - minY));
+                g.dispose();
+
+                boolean crossed = false;
+                if ("horizontal".equalsIgnoreCase(orient)) {
+                    int lineY = (posPct * h) / 100;
+                    crossed = (minY <= lineY + 12 && maxY >= lineY - 12);
+                } else {
+                    int lineX = (posPct * w) / 100;
+                    crossed = (minX <= lineX + 12 && maxX >= lineX - 12);
+                }
+
+                long now = System.currentTimeMillis();
+                if (crossed && (now - lastAlertTimestamp) > 2500) {
+                    lastAlertTimestamp = now;
+                    saveIntrusionAlertFromFrame(img, posPct, orient);
+                }
             }
         }
-        prevLineStrip = currStrip;
+        prevFullGray = gray;
+        prevPrevDim = dim;
     }
 
     private void saveIntrusionAlertFromFrame(BufferedImage src, int posPct, String orient) {
@@ -190,19 +215,56 @@ public class DashboardController {
                     conn.setReadTimeout(3000);
                     if (conn.getResponseCode() != 200) continue;
 
-                    try (DataInputStream din = new DataInputStream(new BufferedInputStream(conn.getInputStream(), 32768))) {
-                        byte[] frameBuf = new byte[FRAME_BYTES];
-                        while (cameraRunning) {
-                            din.readFully(frameBuf);
-                            BufferedImage img = decodeRgb565(frameBuf, W, H);
-                            checkRedLineCrossing(img);
-                            byte[] jpg = encodeFastJpeg(img, 0.72f);
-                            synchronized (frameLock) {
-                                latestJpeg = jpg;
-                                frameSeq++;
-                                frameLock.notifyAll();
+                    String ctype = String.valueOf(conn.getContentType()).toLowerCase();
+                    if (ctype.contains("multipart") || ctype.contains("jpeg")) {
+                        try (BufferedInputStream bis = new BufferedInputStream(conn.getInputStream(), 65536)) {
+                            ByteArrayOutputStream jpegBuf = new ByteArrayOutputStream(32768);
+                            int prevB = -1, curB;
+                            boolean inJpeg = false;
+                            while (cameraRunning && (curB = bis.read()) != -1) {
+                                if (!inJpeg) {
+                                    if (prevB == 0xFF && curB == 0xD8) {
+                                        inJpeg = true;
+                                        jpegBuf.reset();
+                                        jpegBuf.write(0xFF);
+                                        jpegBuf.write(0xD8);
+                                    }
+                                } else {
+                                    jpegBuf.write(curB);
+                                    if (prevB == 0xFF && curB == 0xD9) {
+                                        inJpeg = false;
+                                        byte[] rawJpg = jpegBuf.toByteArray();
+                                        BufferedImage img = ImageIO.read(new ByteArrayInputStream(rawJpg));
+                                        if (img != null) {
+                                            checkRedLineCrossing(img);
+                                            byte[] outJpg = encodeFastJpeg(img, 0.78f);
+                                            synchronized (frameLock) {
+                                                latestJpeg = outJpg;
+                                                frameSeq++;
+                                                frameLock.notifyAll();
+                                            }
+                                            cameraStatus = "LIVE MJPEG (" + ip + path + ")";
+                                        }
+                                    }
+                                }
+                                prevB = curB;
                             }
-                            cameraStatus = "LIVE (" + ip + path + ")";
+                        }
+                    } else {
+                        try (DataInputStream din = new DataInputStream(new BufferedInputStream(conn.getInputStream(), 32768))) {
+                            byte[] frameBuf = new byte[FRAME_BYTES];
+                            while (cameraRunning) {
+                                din.readFully(frameBuf);
+                                BufferedImage img = decodeRgb565(frameBuf, W, H);
+                                checkRedLineCrossing(img);
+                                byte[] jpg = encodeFastJpeg(img, 0.78f);
+                                synchronized (frameLock) {
+                                    latestJpeg = jpg;
+                                    frameSeq++;
+                                    frameLock.notifyAll();
+                                }
+                                cameraStatus = "LIVE (" + ip + path + ")";
+                            }
                         }
                     }
                 } catch (Exception e) {
