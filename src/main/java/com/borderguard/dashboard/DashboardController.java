@@ -17,11 +17,11 @@ import java.util.concurrent.CopyOnWriteArrayList;
 public class DashboardController {
 
     private final SerialService serialService;
-    private final List> alerts = new CopyOnWriteArrayList<>();
+    private final List alerts = new CopyOnWriteArrayList();
     private volatile boolean cameraRunning = true;
 
-    private final Map<String, Object> settings = new HashMap<>();
-    private final Map<String, String> profile = new HashMap<>();
+    private final Map settings = new HashMap();
+    private final Map profile = new HashMap();
 
     public DashboardController(SerialService serialService) throws Exception {
         this.serialService = serialService;
@@ -45,13 +45,13 @@ public class DashboardController {
     }
 
     @PostMapping("/camera/state")
-    public Map<String, Object> setCameraState(@RequestBody Map<String, Boolean> body) {
+    public Map setCameraState(@RequestBody Map body) {
         cameraRunning = Boolean.TRUE.equals(body.get("running"));
         return Map.of("running", cameraRunning);
     }
 
     @GetMapping("/camera/state")
-    public Map<String, Object> getCameraState() {
+    public Map getCameraState() {
         return Map.of(
             "running", cameraRunning,
             "cameraIp", settings.get("cameraIp"),
@@ -60,16 +60,16 @@ public class DashboardController {
     }
 
     @PostMapping("/camera/wifi")
-    public Map<String, Object> connectCameraWifi(@RequestBody Map<String, String> payload) {
-        String ssid = payload.getOrDefault("wifiSsid", "").trim();
-        String pass = payload.getOrDefault("wifiPassword", "").trim();
-        String ip = payload.getOrDefault("cameraIp", String.valueOf(settings.get("cameraIp"))).trim();
+    public Map connectCameraWifi(@RequestBody Map payload) {
+        String ssid = String.valueOf(payload.getOrDefault("wifiSsid", "")).trim();
+        String pass = String.valueOf(payload.getOrDefault("wifiPassword", "")).trim();
+        String ip = String.valueOf(payload.getOrDefault("cameraIp", settings.get("cameraIp"))).trim();
 
         if (!ssid.isEmpty()) settings.put("wifiSsid", ssid);
         if (!pass.isEmpty()) settings.put("wifiPassword", pass);
         if (!ip.isEmpty()) settings.put("cameraIp", ip);
 
-        List<String> steps = new ArrayList<>();
+        List steps = new ArrayList();
         if (!ssid.isEmpty() && !ip.isEmpty()) {
             try {
                 String query = "ssid=" + URLEncoder.encode(ssid, StandardCharsets.UTF_8)
@@ -88,7 +88,7 @@ public class DashboardController {
 
         if (!ssid.isEmpty()) {
             try {
-                List<String> cmd = new ArrayList<>(List.of("nmcli", "dev", "wifi", "connect", ssid));
+                List cmd = new ArrayList(List.of("nmcli", "dev", "wifi", "connect", ssid));
                 if (!pass.isEmpty()) {
                     cmd.add("password");
                     cmd.add(pass);
@@ -146,20 +146,21 @@ public class DashboardController {
     }
 
     @GetMapping("/alerts")
-    public List> getAlerts() {
+    public List getAlerts() {
         return alerts;
     }
 
     @PostMapping("/alerts")
-    public Map<String, String> createAlert(@RequestBody Map<String, String> payload) throws Exception {
-        String base64Image = payload.get("image").split(",")[1];
+    public Map createAlert(@RequestBody Map payload) throws Exception {
+        String imgData = String.valueOf(payload.get("image"));
+        String base64Image = imgData.contains(",") ? imgData.split(",")[1] : imgData;
         byte[] imageBytes = Base64.getDecoder().decode(base64Image);
         String fileName = "alert_" + System.currentTimeMillis() + ".png";
         Files.write(Paths.get("alerts_photos", fileName), imageBytes);
         String timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
-        Map<String, String> record = Map.of(
+        Map record = Map.of(
             "time", timestamp,
-            "reason", payload.getOrDefault("reason", "Border Line Crossed"),
+            "reason", String.valueOf(payload.getOrDefault("reason", "Border Line Crossed")),
             "photoUrl", "/alert-images/" + fileName
         );
         alerts.add(0, record);
@@ -168,23 +169,23 @@ public class DashboardController {
     }
 
     @GetMapping("/settings")
-    public Map<String, Object> getSettings() {
+    public Map getSettings() {
         return settings;
     }
 
     @PostMapping("/settings")
-    public Map<String, Object> updateSettings(@RequestBody Map<String, Object> newSettings) {
+    public Map updateSettings(@RequestBody Map newSettings) {
         settings.putAll(newSettings);
         return settings;
     }
 
     @GetMapping("/profile")
-    public Map<String, String> getProfile() {
+    public Map getProfile() {
         return profile;
     }
 
     @PostMapping("/profile")
-    public Map<String, String> updateProfile(@RequestBody Map<String, String> newProfile) {
+    public Map updateProfile(@RequestBody Map newProfile) {
         profile.putAll(newProfile);
         return profile;
     }
