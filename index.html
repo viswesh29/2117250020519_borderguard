@@ -17,7 +17,7 @@
     window.addEventListener('DOMContentLoaded', () => {
       ['camImg', 'camImgFull'].forEach(id => {
         const el = document.getElementById(id);
-        if (el) el.src = CLOUD_BACKEND.replace(/\/$/, '') + '/api/stream';
+        if (el) el.src = CLOUD_BACKEND.replace(/\/$/, '') + (API_BASE + '/api/stream');
       });
     });
   }
@@ -587,19 +587,20 @@ function enableRemoteFallback() {
   }, 1500);
 }
 
+    const API_BASE = (location.hostname === 'localhost' || location.hostname === '127.0.0.1') ? '' : '';
   async function pollSensors() {
     try {
-      const d = await (await fetch((location.hostname==='localhost'||location.hostname==='127.0.0.1'?'':'')+'/api/sensors', { cache: 'no-store' })).json();
+      const d = await (await fetch(API_BASE + '/api/sensors', { cache: 'no-store' })).json();
       const sb = document.getElementById('serialBadge');
-      sb.textContent = (d.connected || d.temperature !== undefined) ? 'WROOM SERIAL ONLINE' : 'WAITING FOR USB...';
-      sb.className = (d.connected || d.temperature !== undefined) ? '' : 'warn';
+      const ok = Boolean(d.connected || d.serialConnected || (d.temperature !== undefined && d.temperature !== 0));
+      if (sb) { sb.textContent = ok ? 'WROOM SERIAL ONLINE' : 'WAITING FOR USB...'; sb.className = ok ? '' : 'warn'; }
       document.getElementById('valTemp').textContent = Number(d.temperature || 0).toFixed(1) + ' °C';
       document.getElementById('valHum').textContent = Number(d.humidity || 0).toFixed(1) + ' %';
       document.getElementById('valDist').textContent = Number(d.distance || 0).toFixed(1) + ' cm';
       const active = d.pir || d.vibration;
       document.getElementById('valMotion').textContent = active ? 'DETECTED!' : 'CLEAR';
       document.getElementById('tileMotion').classList.toggle('alert', !!active);
-    } catch (e) { enableRemoteFallback(); }
+    } catch (e) { if (typeof enableRemoteFallback === 'function') enableRemoteFallback(); }
   }
 
   loadInitialSettings();
