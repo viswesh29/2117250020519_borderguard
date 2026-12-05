@@ -25,7 +25,7 @@ public class DashboardController {
         this.serialService = serialService;
         Files.createDirectories(Paths.get("alerts_photos"));
         settings.put("cameraIp", "10.139.184.168");
-        settings.put("wifiSsid", "V-Planet");
+        settings.put("wifiSsid", "V Planet");
         settings.put("wifiPassword", "20112007");
         settings.put("linePos", 50);
         settings.put("orientation", "vertical");
@@ -107,7 +107,7 @@ public class DashboardController {
 
     private boolean isStreamAlive(String ip) {
         if (ip == null || ip.isEmpty()) return false;
-        int[] ports = ip.contains(":") ? new int[]{0} : new int[]{81, 80};
+        int[] ports = ip.contains(":") ? new int[]{0} : new int[]{80, 81};
         for (int p : ports) {
             String target = (p == 0) ? ip : ip + ":" + p;
             try {
@@ -179,9 +179,9 @@ public class DashboardController {
                 settings.put("cameraIp", found);
             }
         }
-        response.setContentType("multipart/x-mixed-replace; boundary=123456789000000000000987654321");
+        response.setContentType("multipart/x-mixed-replace; boundary=frame");
         response.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
-        int[] ports = ip.contains(":") ? new int[]{0} : new int[]{81, 80};
+        int[] ports = ip.contains(":") ? new int[]{0} : new int[]{80, 81};
         for (int port : ports) {
             HttpURLConnection conn = null;
             try {
@@ -191,7 +191,7 @@ public class DashboardController {
                 conn.setConnectTimeout(2500);
                 conn.setReadTimeout(3000);
                 String upstreamType = conn.getContentType();
-                if (upstreamType != null && !upstreamType.isBlank()) {
+                if (upstreamType != null && upstreamType.contains("multipart")) {
                     response.setContentType(upstreamType);
                 }
                 try (var in = conn.getInputStream();
