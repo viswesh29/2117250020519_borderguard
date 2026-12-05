@@ -5,7 +5,7 @@
 <script>
 // Automatically route /api calls to your deployed Docker URL when opened on GitHub Pages
 (function() {
-  const CLOUD_BACKEND = localStorage.getItem('BG_CLOUD_URL') || 'https://sites-bear-flows-surgeon.trycloudflare.com';
+  const CLOUD_BACKEND = localStorage.getItem('BG_CLOUD_URL') || 'PASTE_NEW_TRYCLOUDFLARE_URL_HERE';
   if (window.location.hostname.includes('github.io') && CLOUD_BACKEND) {
     const origFetch = window.fetch;
     window.fetch = function(url, opts) {
@@ -265,7 +265,7 @@
           <span id="camStateTag" style="color:var(--ok);">● STREAMING</span>
         </div>
         <div class="cam-stage">
-          <img id="camImg" src="https://sites-bear-flows-surgeon.trycloudflare.com/api/stream" alt="ESP32-CAM Stream">
+          <img id="camImg" src="/api/stream" alt="ESP32-CAM Stream">
           <div class="cam-stopped-msg" id="camStoppedMsg">CAMERA FEED STOPPED</div>
           <div class="border-line" id="borderLine"></div>
         </div>
@@ -306,7 +306,7 @@
       <div class="card-title"><span>Full Sector Optical Surveillance</span></div>
       <div class="cam-stage" style="aspect-ratio:16/9;">
         <div id="redLineFull" style="position:absolute;top:0;bottom:0;left:50%;width:3px;background:#ff2e4c;box-shadow:0 0 12px #ff2e4c;pointer-events:none;z-index:10;"></div>
-        <img id="camImgFull" src="https://sites-bear-flows-surgeon.trycloudflare.com/api/stream" alt="Full Screen Stream">
+        <img id="camImgFull" src="/api/stream" alt="Full Screen Stream">
         <div class="cam-stopped-msg" id="camStoppedMsgFull">CAMERA FEED STOPPED</div>
       </div>
       <div class="btn-row">
@@ -417,7 +417,7 @@
     const tag = document.getElementById('camStateTag');
 
     if (start) {
-      const url = 'https://sites-bear-flows-surgeon.trycloudflare.com/api/stream?t=' + Date.now();
+      return;
       img1.src = url;
       img2.src = url;
       if (false && remoteMode) { remoteCamOn = true; document.getElementById('camImgCanvas').style.display='block'; document.getElementById('camImgFullCanvas').style.display='block'; drawMobileRadar(document.getElementById('camImgCanvas')); drawMobileRadar(document.getElementById('camImgFullCanvas')); } else { img1.style.display = 'block';
@@ -696,5 +696,31 @@ function enableRemoteFallback() {
 })();
 </script>
 
+
+<script>
+(function() {
+  const TUNNEL = "PASTE_NEW_TRYCLOUDFLARE_URL_HERE";
+  if (!window.location.hostname.includes("github.io") && !window.location.hostname.includes("trycloudflare.com")) return;
+  let busy = false;
+  setInterval(() => {
+    if (busy) return;
+    const imgs = [document.getElementById("camImg"), document.getElementById("camImgFull")].filter(Boolean);
+    if (!imgs.length) return;
+    busy = true;
+    const probe = new Image();
+    probe.crossOrigin = "anonymous";
+    probe.onload = () => {
+      imgs.forEach(im => { im.src = probe.src; im.style.display = "block"; });
+      ["camStoppedMsg", "camStoppedMsgFull"].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.style.display = "none";
+      });
+      busy = false;
+    };
+    probe.onerror = () => { busy = false; };
+    probe.src = TUNNEL + "/api/snapshot?t=" + Date.now();
+  }, 140);
+})();
+</script>
 </body>
 </html>
