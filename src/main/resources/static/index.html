@@ -320,6 +320,7 @@
       </div>
       <div class="btn-row">
         <button class="btn start" onclick="connectCamWifi()">Connect to CAM Wi-Fi</button>
+        <button class="btn" onclick="autoDiscoverCam()">Auto-Detect ESP32-CAM IP</button>
       </div>
       <div class="status-msg" id="wifiStatusMsg"></div>
     </div>
@@ -410,6 +411,22 @@
       msg2.style.display = 'block';
       tag.textContent = '■ STOPPED';
       tag.style.color = 'var(--danger)';
+    }
+  }
+
+  
+  async function autoDiscoverCam() {
+    const statusEl = document.getElementById('wifiStatusMsg');
+    statusEl.textContent = 'Scanning V-Planet subnet for ESP32-CAM...';
+    const res = await fetch('/api/camera/discover');
+    const data = await res.json();
+    if (data.found) {
+      document.getElementById('setCameraIp').value = data.cameraIp;
+      document.getElementById('wifiBadgeIp').textContent = 'IP: ' + data.cameraIp;
+      statusEl.textContent = 'ESP32-CAM detected at ' + data.cameraIp;
+      controlCamera(true);
+    } else {
+      statusEl.textContent = 'ESP32-CAM not found yet — ensure ESP32-CAM is powered on and connected to V-Planet.';
     }
   }
 
@@ -524,6 +541,7 @@ function drawMobileRadar(canvas) {
 }
 
 function enableRemoteFallback() {
+  if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') return;
   if (remoteMode) return;
   remoteMode = true;
   const sb = document.getElementById('serialBadge');
