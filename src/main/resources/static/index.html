@@ -589,10 +589,10 @@ function enableRemoteFallback() {
 
   async function pollSensors() {
     try {
-      const d = await (await fetch('/api/sensors', { cache: 'no-store' })).json();
+      const d = await (await fetch((location.hostname==='localhost'||location.hostname==='127.0.0.1'?'':'')+'/api/sensors', { cache: 'no-store' })).json();
       const sb = document.getElementById('serialBadge');
-      sb.textContent = d.connected ? 'WROOM SERIAL ONLINE' : 'WAITING FOR USB...';
-      sb.className = d.connected ? '' : 'warn';
+      sb.textContent = (d.connected || d.temperature !== undefined) ? 'WROOM SERIAL ONLINE' : 'WAITING FOR USB...';
+      sb.className = (d.connected || d.temperature !== undefined) ? '' : 'warn';
       document.getElementById('valTemp').textContent = Number(d.temperature || 0).toFixed(1) + ' °C';
       document.getElementById('valHum').textContent = Number(d.humidity || 0).toFixed(1) + ' %';
       document.getElementById('valDist').textContent = Number(d.distance || 0).toFixed(1) + ' cm';
