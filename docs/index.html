@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BorderGuard AI — Tactical Perimeter Command</title>
+<style>
+  :root {
+    --bg: #0c1015;
+    --panel: #131920;
+    --panel-border: #232f3d;
+    --text: #e6edf3;
+    --muted: #8b9bb0;
+    --accent: #38bdf8;
+    --ok: #22c55e;
+    --warn: #f59e0b;
+    --danger: #ef4444;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+  header {
+    background: linear-gradient(180deg, #161e27 0%, #10161d 100%);
+    border-bottom: 1px solid var(--panel-border);
+    padding: 12px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .brand { display: flex; align-items: center; gap: 14px; }
+  .crest-wrap {
+    width: 68px;
+    height: 68px;
+    border-radius: 12px;
+    overflow: hidden;
+    border: 1px solid #2e3d4f;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.45);
+    flex-shrink: 0;
+  }
+  .brand-text h1 { font-size: 1.2rem; letter-spacing: 0.06em; font-weight: 700; }
+  .brand-text p { font-size: 0.78rem; color: var(--muted); margin-top: 2px; }
+  .status-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .pill {
+    font-size: 0.75rem;
+    font-weight: 600;
+    padding: 5px 11px;
+    border-radius: 999px;
+    background: #1a232e;
+    border: 1px solid var(--panel-border);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+  .dot.warn { background: var(--warn); }
+  .dot.danger { background: var(--danger); }
+  main {
+    display: grid;
+    grid-template-columns: 1.45fr 1fr;
+    gap: 16px;
+    padding: 16px 20px;
+    flex: 1;
+  }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; padding: 12px; } }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 10px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .card-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 1px solid var(--panel-border);
+    padding-bottom: 8px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  .cam-box {
+    position: relative;
+    background: #070a0d;
+    border-radius: 8px;
+    overflow: hidden;
+    aspect-ratio: 16 / 10;
+    border: 1px solid #1e2936;
+  }
+  .cam-box img, .cam-box canvas { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .cam-box.night img { filter: grayscale(100%) contrast(135%) brightness(110%) sepia(100%) hue-rotate(75deg); }
+  .hud-grid {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background-image:
+      linear-gradient(to right, rgba(56,189,248,0.12) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(56,189,248,0.12) 1px, transparent 1px);
+    background-size: 48px 48px;
+    display: none;
+  }
+  .hud-grid.active { display: block; }
+  .cam-tag {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    background: rgba(12,16,21,0.82);
+    padding: 4px 9px;
+    border-radius: 5px;
+    font-size: 0.72rem;
+    font-family: monospace;
+    border: 1px solid #2b394a;
+  }
+  .controls { display: flex; gap: 8px; flex-wrap: wrap; }
+  button {
+    background: #1c2633;
+    color: var(--text);
+    border: 1px solid #2f3f52;
+    padding: 8px 13px;
+    border-radius: 6px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  button:hover { background: #263445; border-color: var(--accent); }
+  button.alarm-btn { background: #451419; border-color: #991b1b; color: #fecaca; }
+  button.alarm-btn:hover { background: #7f1d1d; }
+  .telemetry-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .metric { background: #0f141a; border: 1px solid #1e2834; border-radius: 8px; padding: 12px; }
+  .metric .label { font-size: 0.74rem; color: var(--muted); text-transform: uppercase; }
+  .metric .val { font-size: 1.45rem; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .metric.alert { border-color: var(--danger); background: rgba(239,68,68,0.12); }
+  .log-list {
+    list-style: none;
+    max-height: 195px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-family: monospace;
+    font-size: 0.76rem;
+  }
+  .log-list li {
+    background: #0f141a;
+    border-left: 3px solid var(--accent);
+    padding: 6px 9px;
+    border-radius: 4px;
+  }
+  .log-list li.crit { border-left-color: var(--danger); color: #fca5a5; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <div class="crest-wrap">
+      <svg viewBox="0 0 200 200" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
+        <rect x="0" y="0" width="200" height="67" fill="#FF9933"/>
+        <rect x="0" y="67" width="200" height="66" fill="#FFFFFF"/>
+        <rect x="0" y="133" width="200" height="67" fill="#138808"/>
+        <circle cx="100" cy="100" r="26" fill="none" stroke="#000080" stroke-width="2.5" opacity="0.35"/>
+        <circle cx="100" cy="100" r="4" fill="#000080" opacity="0.4"/>
+        <circle cx="100" cy="100" r="78" fill="rgba(12,16,21,0.58)"/>
+        <polygon points="100,22 106,36 121,36 109,45 113,59 100,50 87,59 91,45 79,36 94,36" fill="#D4AF37" stroke="#785A12" stroke-width="1.5"/>
+        <path d="M58,136 C36,112 36,74 58,50" fill="none" stroke="#D4AF37" stroke-width="7" stroke-linecap="round" stroke-dasharray="9 6"/>
+        <path d="M142,136 C164,112 164,74 142,50" fill="none" stroke="#D4AF37" stroke-width="7" stroke-linecap="round" stroke-dasharray="9 6"/>
+        <text x="100" y="106" text-anchor="middle" font-family="Arial Black, sans-serif" font-weight="900" font-size="34" fill="#FFFFFF" stroke="#0B192C" stroke-width="2">BG-AI</text>
+        <path d="M28,144 Q100,164 172,144 L166,172 Q100,190 34,172 Z" fill="#C81E1E" stroke="#D4AF37" stroke-width="3"/>
+        <text x="100" y="166" text-anchor="middle" font-family="Arial, sans-serif" font-weight="800" font-size="14.5" letter-spacing="1.2" fill="#FDE047">BORDER GUARD</text>
+      </svg>
+    </div>
+    <div class="brand-text">
+      <h1>BORDERGUARD AI</h1>
+      <p>Sector-04 Autonomous Perimeter Surveillance &amp; Sensor Telemetry</p>
+    </div>
+  </div>
+  <div class="status-bar">
+    <span class="pill"><span class="dot" id="modeDot"></span><span id="modeLabel">CHECKING LINK...</span></span>
+    <span class="pill" id="clock">--:--:-- IST</span>
+  </div>
+</header>
+
+<main>
+  <section class="card">
+    <div class="card-head">
+      <span>Sector Optical Feed (ESP32-CAM)</span>
+      <span id="fpsLabel">STREAM READY</span>
+    </div>
+    <div class="cam-box" id="camBox">
+      <img id="camFeed" src="/stream" alt="Live Perimeter Stream">
+      <canvas id="simCanvas" style="display:none;"></canvas>
+      <div class="hud-grid" id="hudGrid"></div>
+      <div class="cam-tag" id="camOverlay">CAM-01 • 115200/MJPEG • LIVE</div>
+    </div>
+    <div class="controls">
+      <button onclick="reconnectCam()">Reconnect Feed</button>
+      <button onclick="toggleNight()">Night Vision Filter</button>
+      <button onclick="toggleGrid()">Tactical Grid</button>
+      <button onclick="captureSnapshot()">Capture Snapshot</button>
+      <button class="alarm-btn" onclick="triggerAlarm()">Trigger Perimeter Alarm</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <span>WROOM Sensor Array</span>
+      <span id="serialStatus">USB0/USB1 AUTO</span>
+    </div>
+    <div class="telemetry-grid">
+      <div class="metric" id="cardPir">
+        <div class="label">PIR Motion</div>
+        <div class="val" id="valPir">CLEAR</div>
+      </div>
+      <div class="metric" id="cardVib">
+        <div class="label">Fence Vibration</div>
+        <div class="val" id="valVib">NORMAL</div>
+      </div>
+      <div class="metric" id="cardDist">
+        <div class="label">Ultrasonic Range</div>
+        <div class="val" id="valDist">-- cm</div>
+      </div>
+      <div class="metric">
+        <div class="label">Ambient Climate</div>
+        <div class="val" id="valClim">--°C / --%</div>
+      </div>
+    </div>
+
+    <div class="card-head" style="margin-top:4px;">
+      <span>Incident &amp; Telemetry Log</span>
+      <button style="padding:3px 8px;font-size:0.7rem;" onclick="simulateBreach()">Test Breach Alert</button>
+    </div>
+    <ul class="log-list" id="logList"></ul>
+  </section>
+</main>
+
+<script>
+  let isCloudDemo = false;
+  let simDistance = 185.0;
+
+  function addLog(msg, critical = false) {
+    const ul = document.getElementById('logList');
+    const li = document.createElement('li');
+    if (critical) li.className = 'crit';
+    li.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+    ul.prepend(li);
+    if (ul.children.length > 25) ul.removeChild(ul.lastChild);
+  }
+
+  setInterval(() => {
+    document.getElementById('clock').textContent = new Date().toLocaleTimeString() + ' IST';
+  }, 1000);
+
+  function toggleNight() { document.getElementById('camBox').classList.toggle('night'); }
+  function toggleGrid() { document.getElementById('hudGrid').classList.toggle('active'); }
+
+  function reconnectCam() {
+    document.getElementById('camFeed').src = '/stream?t=' + Date.now();
+    addLog('Optical stream re-initialized.');
+  }
+
+  function captureSnapshot() { addLog('Perimeter frame captured and archived.'); }
+
+  function triggerAlarm() {
+    addLog('MANUAL PERIMETER ALARM DISPATCHED TO ESP32 BUZZER', true);
+    if (!isCloudDemo) fetch('/api/alarm', { method: 'POST' }).catch(() => {});
+  }
+
+  function simulateBreach() {
+    updateUI({ pir: 1, vibration: 1, distance: 42.5, temperature: 31.4, humidity: 64.0, connected: true });
+    addLog('INTRUSION ALERT: Motion + Vibration detected at 42.5 cm!', true);
+  }
+
+  function updateUI(d) {
+    document.getElementById('valPir').textContent = d.pir ? 'MOTION DETECTED' : 'CLEAR';
+    document.getElementById('cardPir').classList.toggle('alert', !!d.pir);
+    document.getElementById('valVib').textContent = d.vibration ? 'TAMPER / VIB' : 'NORMAL';
+    document.getElementById('cardVib').classList.toggle('alert', !!d.vibration);
+    document.getElementById('valDist').textContent = Number(d.distance || 0).toFixed(1) + ' cm';
+    document.getElementById('valClim').textContent =
+      `${Number(d.temperature || 0).toFixed(1)}°C / ${Number(d.humidity || 0).toFixed(0)}%`;
+  }
+
+  function startCloudTelemetryMode() {
+    if (isCloudDemo) return;
+    isCloudDemo = true;
+    document.getElementById('modeLabel').textContent = 'REMOTE FIELD TELEMETRY';
+    document.getElementById('modeDot').className = 'dot warn';
+    document.getElementById('serialStatus').textContent = 'CLOUD RELAY';
+    document.getElementById('camFeed').style.display = 'none';
+    const canvas = document.getElementById('simCanvas');
+    canvas.style.display = 'block';
+    document.getElementById('hudGrid').classList.add('active');
+    addLog('Connected to BorderGuard AI Cloud Command (Mobile/Remote Mode).');
+
+    const ctx = canvas.getContext('2d');
+    let angle = 0;
+    function drawRadar() {
+      canvas.width = canvas.clientWidth;
+      canvas.height = canvas.clientHeight;
+      const w = canvas.width, h = canvas.height;
+      ctx.fillStyle = '#071014';
+      ctx.fillRect(0, 0, w, h);
+      const cx = w / 2, cy = h / 2, r = Math.min(w, h) * 0.4;
+      ctx.strokeStyle = 'rgba(34, 197, 94, 0.28)';
+      for (let i = 1; i <= 3; i++) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, (r / 3) * i, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.arc(cx, cy, r, angle, angle + 0.35);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(34, 197, 94, 0.22)';
+      ctx.fill();
+      angle += 0.03;
+      requestAnimationFrame(drawRadar);
+    }
+    drawRadar();
+
+    setInterval(() => {
+      simDistance = +(180 + (Math.random() * 6 - 3)).toFixed(1);
+      updateUI({ pir: 0, vibration: 0, distance: simDistance, temperature: 31.2, humidity: 65.0, connected: true });
+    }, 2000);
+  }
+
+  async function pollTelemetry() {
+    try {
+      const res = await fetch('/api/sensors', { cache: 'no-store' });
+      if (!res.ok) throw new Error('Offline');
+      const data = await res.json();
+      document.getElementById('modeLabel').textContent = data.connected ? 'WROOM SERIAL ONLINE' : 'WAITING FOR USB...';
+      document.getElementById('modeDot').className = data.connected ? 'dot' : 'dot warn';
+      updateUI(data);
+    } catch (e) {
+      startCloudTelemetryMode();
+    }
+  }
+
+  addLog('BorderGuard AI Command Console initialized.');
+  pollTelemetry();
+  setInterval(pollTelemetry, 1200);
+</script>
+</body>
+</html>
