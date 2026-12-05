@@ -194,6 +194,30 @@ public class DashboardController {
         }
     }
 
+    private String scanSubnetForCamera(String currentIp) {
+        try {
+            String prefix = currentIp.contains(".") ? currentIp.substring(0, currentIp.lastIndexOf('.') + 1) : "10.139.184.";
+            for (int i = 1; i <= 254; i++) {
+                String testIp = prefix + i;
+                try (Socket sock = new Socket()) {
+                    sock.connect(new InetSocketAddress(testIp, 80), 80);
+                    HttpURLConnection c = (HttpURLConnection) new URL("http://" + testIp + "/").openConnection();
+                    c.setConnectTimeout(250);
+                    c.setReadTimeout(250);
+                    if (c.getResponseCode() == 200) {
+                        String body = new String(c.getInputStream().readAllBytes(), StandardCharsets.UTF_8).toLowerCase();
+                        c.disconnect();
+                        if (body.contains("cam") || body.contains("stream") || body.contains("esp32") || body.contains("mjpeg")) {
+                            settings.put("cameraIp", testIp);
+                            return testIp;
+                        }
+                    }
+                } catch (Exception ignored) {}
+            }
+        } catch (Exception ignored) {}
+        return currentIp;
+    }
+
     private synchronized void startCameraWorker() {
         if (readerThread != null && readerThread.isAlive()) return;
         readerThread = new Thread(() -> {
@@ -295,7 +319,8 @@ public class DashboardController {
                     }
                 }
 
-                cameraStatus = "Reconnecting " + ip + "...";
+                cameraStatus = "Scanning subnet for ESP32-CAM...";
+                scanSubnetForCamera(ip);
                 try { Thread.sleep(250); } catch (InterruptedException ignored) {}
             }
         }, "ESP32-CAM-FastTracker");
