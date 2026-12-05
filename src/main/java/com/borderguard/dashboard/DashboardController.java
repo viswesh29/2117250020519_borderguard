@@ -2,6 +2,12 @@ package com.borderguard.dashboard;
 
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.web.bind.annotation.*;
+import javax.imageio.*;
+import javax.imageio.stream.MemoryCacheImageOutputStream;
+import java.awt.*;
+import java.awt.image.BufferedImage;
+import java.awt.image.DataBufferInt;
+import java.io.*;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
@@ -12,14 +18,23 @@ import java.util.concurrent.*;
 
 @RestController
 @RequestMapping("/api")
+@CrossOrigin(origins = "*")
+@SuppressWarnings({"rawtypes", "unchecked"})
 public class DashboardController {
 
     private final SerialService serialService;
-    private final List alerts = new CopyOnWriteArrayList();
+    private final java.util.List alerts = new CopyOnWriteArrayList();
+    private final Object frameLock = new Object();
     private volatile boolean cameraRunning = true;
+    private volatile byte[] latestJpeg = null;
+    private volatile long frameSeq = 0;
+    private volatile long lastAlertTimestamp = 0;
+    private volatile String cameraStatus = "Connecting to camera...";
+    private volatile Thread readerThread = null;
+    private int[] prevLineStrip = null;
 
-    private final Map settings = new HashMap();
-    private final Map profile = new HashMap();
+    private final Map settings = new ConcurrentHashMap();
+    private final Map profile = new ConcurrentHashMap();
 
     public DashboardController(SerialService serialService) throws Exception {
         this.serialService = serialService;
@@ -29,12 +44,172 @@ public class DashboardController {
         settings.put("wifiPassword", "20112007");
         settings.put("linePos", 50);
         settings.put("orientation", "vertical");
-        settings.put("sensitivity", 35);
+        settings.put("sensitivity", 45);
 
         profile.put("name", "Viswesh");
         profile.put("place", "Border Sector Outpost");
         profile.put("borderNumber", "BG-01");
         profile.put("role", "Perimeter Monitoring Operator");
+        startCameraWorker();
+    }
+
+    private BufferedImage decodeRgb565(byte[] raw, int width, int height) {
+        BufferedImage img = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        int[] pixels = ((DataBufferInt) img.getRaster().getDataBuffer()).getData();
+        int idx = 0;
+        for (int i = 0; i < pixels.length; i++) {
+            int b0 = raw[idx++] & 0xFF;
+            int b1 = raw[idx++] & 0xFF;
+            int rgb565 = (b0 << 8) | b1;
+            int r = ((rgb565 >> 11) & 0x1F) * 255 / 31;
+            int g = ((rgb565 >> 5) & 0x3F) * 255 / 63;
+            int b = (rgb565 & 0x1F) * 255 / 31;
+            pixels[i] = (r << 16) | (g << 8) | b;
+        }
+        return img;
+    }
+
+    private byte[] encodeFastJpeg(BufferedImage img, float quality) throws IOException {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream(12288);
+        ImageWriter writer = ImageIO.getImageWritersByFormatName("jpg").next();
+        ImageWriteParam param = writer.getDefaultWriteParam();
+        param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
+        param.setCompressionQuality(quality);
+        try (MemoryCacheImageOutputStream out = new MemoryCacheImageOutputStream(baos)) {
+            writer.setOutput(out);
+            writer.write(null, new IIOImage(img, null, null), param);
+        } finally {
+            writer.dispose();
+        }
+        return baos.toByteArray();
+    }
+
+    private void checkRedLineCrossing(BufferedImage img) {
+        int w = img.getWidth();
+        int h = img.getHeight();
+        int posPct = Integer.parseInt(String.valueOf(settings.getOrDefault("linePos", 50)));
+        String orient = String.valueOf(settings.getOrDefault("orientation", "vertical"));
+        int sens = Integer.parseInt(String.valueOf(settings.getOrDefault("sensitivity", 45)));
+
+        int[] currStrip;
+        if ("horizontal".equalsIgnoreCase(orient)) {
+            int y = Math.max(2, Math.min(h - 3, (posPct * h) / 100));
+            currStrip = img.getRGB(0, y - 2, w, 5, null, 0, w);
+        } else {
+            int x = Math.max(2, Math.min(w - 3, (posPct * w) / 100));
+            currStrip = img.getRGB(x - 2, 0, 5, h, null, 0, 5);
+        }
+
+        if (prevLineStrip != null && prevLineStrip.length == currStrip.length) {
+            int moved = 0;
+            int threshold = Math.max(15, 65 - sens);
+            for (int i = 0; i < currStrip.length; i++) {
+                int c1 = prevLineStrip[i];
+                int c2 = currStrip[i];
+                int dr = Math.abs(((c1 >> 16) & 0xFF) - ((c2 >> 16) & 0xFF));
+                int dg = Math.abs(((c1 >> 8) & 0xFF) - ((c2 >> 8) & 0xFF));
+                int db = Math.abs((c1 & 0xFF) - (c2 & 0xFF));
+                if ((dr + dg + db) / 3 > threshold) moved++;
+            }
+            double ratio = (double) moved / currStrip.length;
+            long now = System.currentTimeMillis();
+            if (ratio > 0.07 && (now - lastAlertTimestamp) > 3000) {
+                lastAlertTimestamp = now;
+                saveIntrusionAlertFromFrame(img, posPct, orient);
+            }
+        }
+        prevLineStrip = currStrip;
+    }
+
+    private void saveIntrusionAlertFromFrame(BufferedImage src, int posPct, String orient) {
+        try {
+            int w = src.getWidth() * 2;
+            int h = src.getHeight() * 2;
+            BufferedImage annotated = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+            Graphics2D g = annotated.createGraphics();
+            g.drawImage(src, 0, 0, w, h, null);
+
+            // Draw red perimeter boundary line
+            g.setColor(new Color(255, 46, 76));
+            g.setStroke(new BasicStroke(3f));
+            if ("horizontal".equalsIgnoreCase(orient)) {
+                int y = (posPct * h) / 100;
+                g.drawLine(0, y, w, y);
+            } else {
+                int x = (posPct * w) / 100;
+                g.drawLine(x, 0, x, h);
+            }
+
+            // Stamp exact timing banner
+            String timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+            g.setColor(new Color(0, 0, 0, 185));
+            g.fillRect(0, h - 24, w, 24);
+            g.setColor(Color.WHITE);
+            g.setFont(new Font("Monospaced", Font.BOLD, 12));
+            g.drawString("RED LINE CROSSED | " + timestamp, 8, h - 8);
+            g.dispose();
+
+            String fileName = "alert_" + System.currentTimeMillis() + ".png";
+            ImageIO.write(annotated, "png", Paths.get("alerts_photos", fileName).toFile());
+
+            Map record = new LinkedHashMap();
+            record.put("time", timestamp);
+            record.put("reason", "Red Line Crossed");
+            record.put("photoUrl", "/alert-images/" + fileName);
+            alerts.add(0, record);
+
+            // Sound ESP32-WROOM hardware buzzer immediately
+            serialService.triggerHardwareAlarm();
+        } catch (Exception ignored) {}
+    }
+
+    private synchronized void startCameraWorker() {
+        if (readerThread != null && readerThread.isAlive()) return;
+        readerThread = new Thread(() -> {
+            final int W = 160, H = 120, FRAME_BYTES = W * H * 2;
+            String[] paths = {"/", "/stream"};
+            int pIdx = 0;
+            while (true) {
+                if (!cameraRunning) {
+                    cameraStatus = "Camera stopped";
+                    try { Thread.sleep(200); } catch (InterruptedException ignored) {}
+                    continue;
+                }
+                String ip = String.valueOf(settings.get("cameraIp")).trim();
+                String path = paths[pIdx++ % paths.length];
+                HttpURLConnection conn = null;
+                try {
+                    URL url = new URL("http://" + ip + path);
+                    conn = (HttpURLConnection) url.openConnection();
+                    conn.setConnectTimeout(2000);
+                    conn.setReadTimeout(3000);
+                    if (conn.getResponseCode() != 200) continue;
+
+                    try (DataInputStream din = new DataInputStream(new BufferedInputStream(conn.getInputStream(), 32768))) {
+                        byte[] frameBuf = new byte[FRAME_BYTES];
+                        while (cameraRunning) {
+                            din.readFully(frameBuf);
+                            BufferedImage img = decodeRgb565(frameBuf, W, H);
+                            checkRedLineCrossing(img);
+                            byte[] jpg = encodeFastJpeg(img, 0.72f);
+                            synchronized (frameLock) {
+                                latestJpeg = jpg;
+                                frameSeq++;
+                                frameLock.notifyAll();
+                            }
+                            cameraStatus = "LIVE (" + ip + path + ")";
+                        }
+                    }
+                } catch (Exception e) {
+                    cameraStatus = "Reconnecting " + ip + path + "...";
+                } finally {
+                    if (conn != null) conn.disconnect();
+                }
+                try { Thread.sleep(150); } catch (InterruptedException ignored) {}
+            }
+        }, "ESP32-CAM-FastTracker");
+        readerThread.setDaemon(true);
+        readerThread.start();
     }
 
     @GetMapping(value = "/sensors", produces = "application/json")
@@ -45,81 +220,20 @@ public class DashboardController {
     @PostMapping("/camera/state")
     public Map setCameraState(@RequestBody Map body) {
         cameraRunning = Boolean.TRUE.equals(body.get("running"));
-        return Map.of("running", cameraRunning);
+        if (cameraRunning) startCameraWorker();
+        return Map.of("running", cameraRunning, "status", cameraStatus);
     }
 
     @GetMapping("/camera/state")
     public Map getCameraState() {
         return Map.of(
             "running", cameraRunning,
+            "hasFrame", latestJpeg != null,
+            "lastAlertTime", lastAlertTimestamp,
+            "status", cameraStatus,
             "cameraIp", settings.get("cameraIp"),
             "wifiSsid", settings.get("wifiSsid")
         );
-    }
-
-    @GetMapping("/camera/discover")
-    public Map discoverCamera() {
-        String found = findEsp32Cam();
-        if (found != null) {
-            settings.put("cameraIp", found);
-            return Map.of("found", true, "cameraIp", found);
-        }
-        return Map.of("found", false, "cameraIp", settings.get("cameraIp"));
-    }
-
-    private String findEsp32Cam() {
-        String saved = String.valueOf(settings.get("cameraIp")).trim();
-        if (isStreamAlive(saved)) return saved;
-
-        try {
-            Enumeration nets = NetworkInterface.getNetworkInterfaces();
-            while (nets.hasMoreElements()) {
-                NetworkInterface netint = (NetworkInterface) nets.nextElement();
-                if (!netint.isUp() || netint.isLoopback()) continue;
-                Enumeration addrs = netint.getInetAddresses();
-                while (addrs.hasMoreElements()) {
-                    InetAddress addr = (InetAddress) addrs.nextElement();
-                    if (addr instanceof Inet4Address) {
-                        String host = addr.getHostAddress();
-                        String prefix = host.substring(0, host.lastIndexOf('.') + 1);
-                        ExecutorService pool = Executors.newFixedThreadPool(32);
-                        List futures = new ArrayList();
-                        for (int i = 1; i <= 254; i++) {
-                            final String candidate = prefix + i;
-                            futures.add(pool.submit(() -> isStreamAlive(candidate) ? candidate : null));
-                        }
-                        pool.shutdown();
-                        for (Object f : futures) {
-                            try {
-                                String res = (String) ((Future) f).get(400, TimeUnit.MILLISECONDS);
-                                if (res != null) {
-                                    pool.shutdownNow();
-                                    return res;
-                                }
-                            } catch (Exception ignored) {}
-                        }
-                    }
-                }
-            }
-        } catch (Exception ignored) {}
-        return null;
-    }
-
-    private boolean isStreamAlive(String ip) {
-        if (ip == null || ip.isEmpty()) return false;
-        int[] ports = ip.contains(":") ? new int[]{0} : new int[]{80, 81};
-        for (int p : ports) {
-            String target = (p == 0) ? ip : ip + ":" + p;
-            try {
-                HttpURLConnection c = (HttpURLConnection) new URL("http://" + target + "/stream").openConnection();
-                c.setConnectTimeout(250);
-                c.setReadTimeout(250);
-                int code = c.getResponseCode();
-                c.disconnect();
-                if (code == 200) return true;
-            } catch (Exception ignored) {}
-        }
-        return false;
     }
 
     @PostMapping("/camera/wifi")
@@ -127,93 +241,48 @@ public class DashboardController {
         String ssid = String.valueOf(payload.getOrDefault("wifiSsid", "")).trim();
         String pass = String.valueOf(payload.getOrDefault("wifiPassword", "")).trim();
         String ip = String.valueOf(payload.getOrDefault("cameraIp", settings.get("cameraIp"))).trim();
-
         if (!ssid.isEmpty()) settings.put("wifiSsid", ssid);
         if (!pass.isEmpty()) settings.put("wifiPassword", pass);
         if (!ip.isEmpty()) settings.put("cameraIp", ip);
-
-        List steps = new ArrayList();
-        if (!ssid.isEmpty()) {
-            try {
-                List cmd = new ArrayList(List.of("nmcli", "dev", "wifi", "connect", ssid));
-                if (!pass.isEmpty()) {
-                    cmd.add("password");
-                    cmd.add(pass);
-                }
-                Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
-                p.waitFor();
-                steps.add("Connected to " + ssid);
-            } catch (Exception e) {
-                steps.add("Wi-Fi profile saved");
-            }
-        }
-
-        String discovered = findEsp32Cam();
-        if (discovered != null) {
-            settings.put("cameraIp", discovered);
-            steps.add("ESP32-CAM found at " + discovered);
-        } else {
-            steps.add("Scanning for ESP32-CAM on " + ssid);
-        }
-
+        latestJpeg = null;
+        prevLineStrip = null;
         cameraRunning = true;
-        return Map.of(
-            "ok", true,
-            "cameraIp", settings.get("cameraIp"),
-            "wifiSsid", settings.get("wifiSsid"),
-            "message", String.join(" | ", steps)
-        );
+        startCameraWorker();
+        return Map.of("ok", true, "cameraIp", settings.get("cameraIp"), "wifiSsid", settings.get("wifiSsid"), "message", "Connected to " + ip);
     }
 
     @GetMapping("/stream")
-    public void proxyStream(HttpServletResponse response) {
+    public void proxyStream(HttpServletResponse response) throws Exception {
         if (!cameraRunning) {
             response.setStatus(HttpServletResponse.SC_NO_CONTENT);
             return;
         }
-        String ip = String.valueOf(settings.get("cameraIp")).trim();
-        if (!isStreamAlive(ip)) {
-            String found = findEsp32Cam();
-            if (found != null) {
-                ip = found;
-                settings.put("cameraIp", found);
-            }
-        }
+        startCameraWorker();
         response.setContentType("multipart/x-mixed-replace; boundary=frame");
         response.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
-        int[] ports = ip.contains(":") ? new int[]{0} : new int[]{80, 81};
-        for (int port : ports) {
-            HttpURLConnection conn = null;
-            try {
-                String target = (port == 0) ? ip : ip + ":" + port;
-                URL url = new URL("http://" + target + "/stream");
-                conn = (HttpURLConnection) url.openConnection();
-                conn.setConnectTimeout(2500);
-                conn.setReadTimeout(3000);
-                String upstreamType = conn.getContentType();
-                if (upstreamType != null && upstreamType.contains("multipart")) {
-                    response.setContentType(upstreamType);
+        OutputStream out = response.getOutputStream();
+        long lastSentSeq = -1;
+        while (cameraRunning) {
+            byte[] jpg;
+            synchronized (frameLock) {
+                while (cameraRunning && frameSeq == lastSentSeq) {
+                    frameLock.wait(200);
                 }
-                try (var in = conn.getInputStream();
-                     var out = response.getOutputStream()) {
-                    byte[] buf = new byte[4096];
-                    int len;
-                    while (cameraRunning && (len = in.read(buf)) != -1) {
-                        out.write(buf, 0, len);
-                        out.flush();
-                    }
-                    return;
-                }
-            } catch (Exception ignored) {
-            } finally {
-                if (conn != null) conn.disconnect();
+                jpg = latestJpeg;
+                lastSentSeq = frameSeq;
+            }
+            if (jpg != null) {
+                String hdr = "--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + jpg.length + "\r\n\r\n";
+                out.write(hdr.getBytes(StandardCharsets.US_ASCII));
+                out.write(jpg);
+                out.write("\r\n".getBytes(StandardCharsets.US_ASCII));
+                out.flush();
             }
         }
-        response.setStatus(HttpServletResponse.SC_GATEWAY_TIMEOUT);
     }
 
     @GetMapping("/alerts")
-    public List getAlerts() {
+    public java.util.List getAlerts() {
         return alerts;
     }
 
@@ -225,11 +294,10 @@ public class DashboardController {
         String fileName = "alert_" + System.currentTimeMillis() + ".png";
         Files.write(Paths.get("alerts_photos", fileName), imageBytes);
         String timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
-        Map record = Map.of(
-            "time", timestamp,
-            "reason", String.valueOf(payload.getOrDefault("reason", "Border Line Crossed")),
-            "photoUrl", "/alert-images/" + fileName
-        );
+        Map record = new LinkedHashMap();
+        record.put("time", timestamp);
+        record.put("reason", String.valueOf(payload.getOrDefault("reason", "Red Line Crossed")));
+        record.put("photoUrl", "/alert-images/" + fileName);
         alerts.add(0, record);
         serialService.triggerHardwareAlarm();
         return record;
@@ -243,6 +311,7 @@ public class DashboardController {
     @PostMapping("/settings")
     public Map updateSettings(@RequestBody Map newSettings) {
         settings.putAll(newSettings);
+        prevLineStrip = null;
         return settings;
     }
 
