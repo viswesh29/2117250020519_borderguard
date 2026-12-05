@@ -17,7 +17,7 @@
     window.addEventListener('DOMContentLoaded', () => {
       ['camImg', 'camImgFull'].forEach(id => {
         const el = document.getElementById(id);
-        if (el) el.src = CLOUD_BACKEND.replace(/\/$/, '') + '/api/stream';
+        if (el) el.src = CLOUD_BACKEND.replace(/\/$/, '') + '/api/snapshot?t=' + Date.now();
       });
     });
   }
