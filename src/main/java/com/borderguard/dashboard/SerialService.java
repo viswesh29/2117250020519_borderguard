@@ -6,8 +6,9 @@ import jakarta.annotation.PreDestroy;
 import org.springframework.stereotype.Service;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import java.util.Set;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -19,7 +20,8 @@ public class SerialService {
     private volatile String detectedCameraIp = null;
     private volatile boolean running = true;
     private final Set<String> activePorts = ConcurrentHashMap.newKeySet();
-    private static final Pattern IP_PATTERN = Pattern.compile("http://(\\d+\\.\\d+\\.\\d+\\.\\d+)");
+    private final Map<String, List<String>> portLogs = new ConcurrentHashMap<>();
+    private static final Pattern IP_PATTERN = Pattern.compile("(\\d+\\.\\d+\\.\\d+\\.\\d+)");
 
     @PostConstruct
     public void startSerialManager() {
@@ -33,7 +35,7 @@ public class SerialService {
                         }
                     }
                 } catch (Throwable ignored) {}
-                try { Thread.sleep(1500); } catch (InterruptedException ignored) {}
+                try { Thread.sleep(1000); } catch (InterruptedException ignored) {}
             }
         }, "Serial-Port-Supervisor");
         supervisor.setDaemon(true);
@@ -41,14 +43,13 @@ public class SerialService {
     }
 
     private void startPortWorker(SerialPort port, String sysName) {
+        portLogs.putIfAbsent(sysName, new CopyOnWriteArrayList<>());
         Thread worker = new Thread(() -> {
             StringBuilder lineBuf = new StringBuilder();
             try {
                 port.setBaudRate(115200);
                 port.setComPortTimeouts(SerialPort.TIMEOUT_READ_SEMI_BLOCKING, 500, 0);
                 if (!port.openPort()) return;
-                port.clearDTR();
-                port.clearRTS();
 
                 InputStream in = port.getInputStream();
                 while (running && port.isOpen()) {
@@ -58,16 +59,25 @@ public class SerialService {
                     if (c == '\n') {
                         String line = lineBuf.toString().trim();
                         lineBuf.setLength(0);
+                        if (line.isEmpty()) continue;
+
+                        List<String> logs = portLogs.get(sysName);
+                        logs.add(line);
+                        if (logs.size() > 15) logs.remove(0);
+
                         if (line.startsWith("{") && line.endsWith("}")) {
                             wroomPort = port;
                             if (!line.contains("serialConnected")) {
                                 line = line.substring(0, line.length() - 1) + ",\"serialConnected\":true}";
                             }
                             latestSensorJson = line;
-                        } else if (line.contains("http://")) {
+                        } else if (line.contains(".") && (line.toLowerCase().contains("http") || line.toLowerCase().contains("ip") || line.toLowerCase().contains("cam"))) {
                             Matcher m = IP_PATTERN.matcher(line);
                             if (m.find()) {
-                                detectedCameraIp = m.group(1);
+                                String ip = m.group(1);
+                                if (!ip.startsWith("255.") && !ip.equals("0.0.0.0")) {
+                                    detectedCameraIp = ip;
+                                }
                             }
                         }
                     } else if (c != '\r') {
@@ -91,6 +101,10 @@ public class SerialService {
 
     public String getDetectedCameraIp() {
         return detectedCameraIp;
+    }
+
+    public Map<String, List<String>> getPortLogs() {
+        return portLogs;
     }
 
     public void triggerHardwareAlarm() {

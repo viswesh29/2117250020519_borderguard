@@ -14,6 +14,7 @@ import java.nio.file.*;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
+import java.util.List;
 import java.util.concurrent.*;
 
 @RestController
@@ -23,14 +24,14 @@ import java.util.concurrent.*;
 public class DashboardController {
 
     private final SerialService serialService;
-    private final java.util.List alerts = new CopyOnWriteArrayList();
+    private final List alerts = new CopyOnWriteArrayList();
     private final Object frameLock = new Object();
     private volatile boolean cameraRunning = true;
     private volatile byte[] latestJpeg = null;
     private volatile long frameSeq = 0;
     private volatile long lastAlertTimestamp = 0;
     private volatile long lastVisionCheck = 0;
-    private volatile String cameraStatus = "Connecting to camera...";
+    private volatile String cameraStatus = "Scanning for ESP32-CAM...";
     private volatile Thread readerThread = null;
     private int[] prevFullGray = null;
     private int prevPrevDim = 0;
@@ -137,8 +138,7 @@ public class DashboardController {
         prevFullGray = gray;
         prevPrevDim = dim;
     }
-
-    private void saveIntrusionAlertFromFrame(BufferedImage src, int posPct, String orient) {
+private void saveIntrusionAlertFromFrame(BufferedImage src, int posPct, String orient) {
         try {
             int w = Math.max(320, src.getWidth());
             int h = Math.max(240, src.getHeight());
@@ -194,7 +194,27 @@ public class DashboardController {
         }
     }
 
-    private java.util.List<String> resolveCandidateIps() {
+    private String getLocalSubnetPrefix() {
+        try {
+            Enumeration<NetworkInterface> nics = NetworkInterface.getNetworkInterfaces();
+            while (nics.hasMoreElements()) {
+                NetworkInterface nic = nics.nextElement();
+                if (!nic.isUp() || nic.isLoopback()) continue;
+                for (InterfaceAddress ia : nic.getInterfaceAddresses()) {
+                    InetAddress addr = ia.getAddress();
+                    if (addr instanceof Inet4Address) {
+                        String host = addr.getHostAddress();
+                        if (!host.startsWith("127.") && !host.startsWith("172.17.")) {
+                            return host.substring(0, host.lastIndexOf('.') + 1);
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+        return "10.139.184.";
+    }
+
+    private List<String> resolveCandidateIps() {
         LinkedHashSet<String> ips = new LinkedHashSet<>();
         String serialIp = serialService.getDetectedCameraIp();
         if (serialIp != null && !serialIp.isBlank()) {
@@ -202,16 +222,30 @@ public class DashboardController {
             ips.add(serialIp);
         }
         ips.add(String.valueOf(settings.get("cameraIp")).trim());
-        try {
-            Process p = new ProcessBuilder("ip", "neigh").start();
-            String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-            for (String line : out.split("\n")) {
-                String[] parts = line.trim().split("\\s+");
-                if (parts.length > 0 && parts[0].matches("\\d+\\.\\d+\\.\\d+\\.\\d+")) {
-                    ips.add(parts[0]);
+        ips.add("192.168.4.1");
+
+        String prefix = getLocalSubnetPrefix();
+        ExecutorService pool = Executors.newFixedThreadPool(48);
+        List<Future<String>> futures = new ArrayList<>();
+        for (int i = 1; i <= 254; i++) {
+            final String candidate = prefix + i;
+            futures.add(pool.submit(() -> {
+                for (int port : new int[]{80, 81}) {
+                    try (Socket s = new Socket()) {
+                        s.connect(new InetSocketAddress(candidate, port), 220);
+                        return candidate;
+                    } catch (Exception ignored) {}
                 }
-            }
-        } catch (Exception ignored) {}
+                return null;
+            }));
+        }
+        pool.shutdown();
+        for (Future<String> f : futures) {
+            try {
+                String found = f.get(400, TimeUnit.MILLISECONDS);
+                if (found != null) ips.add(found);
+            } catch (Exception ignored) {}
+        }
         return new ArrayList<>(ips);
     }
 
@@ -240,7 +274,7 @@ public class DashboardController {
                         HttpURLConnection conn = null;
                         try {
                             conn = (HttpURLConnection) new URL(targetUrl).openConnection();
-                            conn.setConnectTimeout(1200);
+                            conn.setConnectTimeout(900);
                             conn.setReadTimeout(3000);
                             if (conn.getResponseCode() != 200) continue;
 
@@ -291,8 +325,8 @@ public class DashboardController {
                         String snapUrl = "http://" + ip + snapPath;
                         try {
                             HttpURLConnection test = (HttpURLConnection) new URL(snapUrl).openConnection();
-                            test.setConnectTimeout(1000);
-                            test.setReadTimeout(2000);
+                            test.setConnectTimeout(800);
+                            test.setReadTimeout(1500);
                             if (test.getResponseCode() == 200) {
                                 byte[] first = test.getInputStream().readAllBytes();
                                 test.disconnect();
@@ -301,8 +335,8 @@ public class DashboardController {
                                     publishFrame(first, "LIVE SNAPSHOT (" + snapUrl + ")");
                                     while (cameraRunning) {
                                         HttpURLConnection sc = (HttpURLConnection) new URL(snapUrl).openConnection();
-                                        sc.setConnectTimeout(1000);
-                                        sc.setReadTimeout(2000);
+                                        sc.setConnectTimeout(800);
+                                        sc.setReadTimeout(1500);
                                         byte[] bytes = sc.getInputStream().readAllBytes();
                                         sc.disconnect();
                                         if (bytes.length > 500) {
@@ -317,16 +351,26 @@ public class DashboardController {
                 }
 
                 cameraStatus = "Awaiting ESP32-CAM on Wi-Fi...";
-                try { Thread.sleep(400); } catch (InterruptedException ignored) {}
+                try { Thread.sleep(300); } catch (InterruptedException ignored) {}
             }
         }, "ESP32-CAM-FastTracker");
         readerThread.setDaemon(true);
         readerThread.start();
     }
-
-    @GetMapping(value = "/sensors", produces = "application/json")
+   @GetMapping(value = "/sensors", produces = "application/json")
     public String getSensors() {
         return serialService.getLatestSensorJson();
+    }
+
+    @GetMapping("/debug")
+    public Map getDebugInfo() {
+        return Map.of(
+            "sensors", serialService.getLatestSensorJson(),
+            "detectedCameraIp", String.valueOf(serialService.getDetectedCameraIp()),
+            "cameraStatus", cameraStatus,
+            "hasFrame", latestJpeg != null,
+            "portLogs", serialService.getPortLogs()
+        );
     }
 
     @PostMapping("/camera/state")
@@ -340,7 +384,7 @@ public class DashboardController {
     public Map getCameraState() {
         return Map.of(
             "running", cameraRunning,
- "hasFrame", latestJpeg != null,
+            "hasFrame", latestJpeg != null,
             "lastAlertTime", lastAlertTimestamp,
             "status", cameraStatus,
             "cameraIp", settings.get("cameraIp"),
@@ -350,7 +394,7 @@ public class DashboardController {
 
     @GetMapping("/camera/discover")
     public Map discoverCamera() {
-        java.util.List<String> ips = resolveCandidateIps();
+        List<String> ips = resolveCandidateIps();
         String ip = ips.isEmpty() ? String.valueOf(settings.get("cameraIp")) : ips.get(0);
         return Map.of("found", true, "cameraIp", ip);
     }
@@ -401,7 +445,7 @@ public class DashboardController {
     }
 
     @GetMapping("/alerts")
-    public java.util.List getAlerts() {
+    public List getAlerts() {
         return alerts;
     }
 
