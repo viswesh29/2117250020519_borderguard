@@ -4,6 +4,8 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.web.bind.annotation.*;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -15,10 +17,13 @@ import java.util.concurrent.CopyOnWriteArrayList;
 public class DashboardController {
 
     private final SerialService serialService;
-    private final List<Map<String, String>> alerts = new CopyOnWriteArrayList<>();
+    private final List> alerts = new CopyOnWriteArrayList<>();
+    private volatile boolean cameraRunning = true;
 
     private final Map<String, Object> settings = new HashMap<>(Map.of(
         "cameraIp", "10.139.184.168",
+        "wifiSsid", "Planet",
+        "wifiPassword", "20112007",
         "linePos", 50,
         "orientation", "vertical",
         "sensitivity", 35
@@ -41,10 +46,83 @@ public class DashboardController {
         return serialService.getLatestSensorJson();
     }
 
+    @PostMapping("/camera/state")
+    public Map<String, Object> setCameraState(@RequestBody Map<String, Boolean> body) {
+        cameraRunning = Boolean.TRUE.equals(body.get("running"));
+        return Map.of("running", cameraRunning);
+    }
+
+    @GetMapping("/camera/state")
+    public Map<String, Object> getCameraState() {
+        return Map.of(
+            "running", cameraRunning,
+            "cameraIp", settings.get("cameraIp"),
+            "wifiSsid", settings.get("wifiSsid")
+        );
+    }
+
+    @PostMapping("/camera/wifi")
+    public Map<String, Object> connectCameraWifi(@RequestBody Map<String, String> payload) {
+        String ssid = payload.getOrDefault("wifiSsid", "").trim();
+        String pass = payload.getOrDefault("wifiPassword", "").trim();
+        String ip = payload.getOrDefault("cameraIp", String.valueOf(settings.get("cameraIp"))).trim();
+
+        if (!ssid.isEmpty()) settings.put("wifiSsid", ssid);
+        if (!pass.isEmpty()) settings.put("wifiPassword", pass);
+        if (!ip.isEmpty()) settings.put("cameraIp", ip);
+
+        List<String> steps = new ArrayList<>();
+
+        // 1. Push new Wi-Fi credentials to ESP32-CAM if reachable on current IP
+        if (!ssid.isEmpty() && !ip.isEmpty()) {
+            try {
+                String query = "ssid=" + URLEncoder.encode(ssid, StandardCharsets.UTF_8)
+                             + "&pass=" + URLEncoder.encode(pass, StandardCharsets.UTF_8);
+                URL url = new URL("http://" + ip + "/wifi?" + query);
+                HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+                conn.setConnectTimeout(1500);
+                conn.setReadTimeout(1500);
+                int code = conn.getResponseCode();
+                conn.disconnect();
+                steps.add("Sent Wi-Fi config to ESP32-CAM (" + code + ")");
+            } catch (Exception e) {
+                steps.add("ESP32-CAM offline at old IP (will connect once powered on)");
+            }
+        }
+
+        // 2. Connect Ubuntu laptop to the target Wi-Fi network via nmcli
+        if (!ssid.isEmpty()) {
+            try {
+                List<String> cmd = new ArrayList<>(List.of("nmcli", "dev", "wifi", "connect", ssid));
+                if (!pass.isEmpty()) {
+                    cmd.add("password");
+                    cmd.add(pass);
+                }
+                Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
+                p.waitFor();
+                steps.add("Host Wi-Fi switched to: " + ssid);
+            } catch (Exception e) {
+                steps.add("Host Wi-Fi switch skipped: " + e.getMessage());
+            }
+        }
+
+        cameraRunning = true;
+        return Map.of(
+            "ok", true,
+            "cameraIp", settings.get("cameraIp"),
+            "wifiSsid", settings.get("wifiSsid"),
+            "message", String.join(" | ", steps)
+        );
+    }
+
     @GetMapping("/stream")
     public void proxyStream(HttpServletResponse response) {
+        if (!cameraRunning) {
+            response.setStatus(HttpServletResponse.SC_NO_CONTENT);
+            return;
+        }
         String ip = String.valueOf(settings.get("cameraIp")).trim();
-        response.setContentType("application/octet-stream");
+        response.setContentType("multipart/x-mixed-replace; boundary=123456789000000000000987654321");
         response.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
         HttpURLConnection conn = null;
         try {
@@ -52,11 +130,15 @@ public class DashboardController {
             conn = (HttpURLConnection) url.openConnection();
             conn.setConnectTimeout(3000);
             conn.setReadTimeout(3000);
+            String upstreamType = conn.getContentType();
+            if (upstreamType != null && !upstreamType.isBlank()) {
+                response.setContentType(upstreamType);
+            }
             try (var in = conn.getInputStream();
                  var out = response.getOutputStream()) {
                 byte[] buf = new byte[4096];
                 int len;
-                while ((len = in.read(buf)) != -1) {
+                while (cameraRunning && (len = in.read(buf)) != -1) {
                     out.write(buf, 0, len);
                     out.flush();
                 }
@@ -69,7 +151,7 @@ public class DashboardController {
     }
 
     @GetMapping("/alerts")
-    public List<Map<String, String>> getAlerts() {
+    public List> getAlerts() {
         return alerts;
     }
 

@@ -1,0 +1,13 @@
+<svg viewBox="0 0 200 200" width="200" height="200" xmlns="http://www.w3.org/2000/svg">
+  <rect x="0" y="0" width="200" height="67" fill="#FF9933"/>
+  <rect x="0" y="67" width="200" height="66" fill="#FFFFFF"/>
+  <rect x="0" y="133" width="200" height="67" fill="#138808"/>
+  <circle cx="100" cy="100" r="26" fill="none" stroke="#000080" stroke-width="2.5" opacity="0.35"/>
+  <circle cx="100" cy="100" r="78" fill="rgba(12,16,21,0.58)"/>
+  <polygon points="100,22 106,36 121,36 109,45 113,59 100,50 87,59 91,45 79,36 94,36" fill="#D4AF37" stroke="#785A12" stroke-width="1.5"/>
+  <path d="M58,136 C36,112 36,74 58,50" fill="none" stroke="#D4AF37" stroke-width="7" stroke-linecap="round" stroke-dasharray="9 6"/>
+  <path d="M142,136 C164,112 164,74 142,50" fill="none" stroke="#D4AF37" stroke-width="7" stroke-linecap="round" stroke-dasharray="9 6"/>
+  <text x="100" y="106" text-anchor="middle" font-family="Arial Black, sans-serif" font-weight="900" font-size="34" fill="#FFFFFF" stroke="#0B192C" stroke-width="2">BG-AI</text>
+  <path d="M28,144 Q100,164 172,144 L166,172 Q100,190 34,172 Z" fill="#C81E1E" stroke="#D4AF37" stroke-width="3"/>
+  <text x="100" y="166" text-anchor="middle" font-family="Arial, sans-serif" font-weight="800" font-size="14.5" letter-spacing="1.2" fill="#FDE047">BORDER GUARD</text>
+</svg>
