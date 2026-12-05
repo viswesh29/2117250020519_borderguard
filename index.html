@@ -587,7 +587,8 @@ function enableRemoteFallback() {
   }, 1500);
 }
 
-    const API_BASE = (location.hostname === 'localhost' || location.hostname === '127.0.0.1') ? '' : 'https://distinguished-copies-paintball-hosting.trycloudflare.com';
+    window.CLOUD_BACKEND = (location.hostname === 'localhost' || location.hostname === '127.0.0.1') ? '' : 'https://distinguished-copies-paintball-hosting.trycloudflare.com';
+  const API_BASE = (location.hostname === 'localhost' || location.hostname === '127.0.0.1') ? '' : 'https://distinguished-copies-paintball-hosting.trycloudflare.com';
   async function pollSensors() {
     try {
       const d = await (await fetch(API_BASE + '/api/sensors', { cache: 'no-store' })).json();
@@ -611,7 +612,7 @@ function enableRemoteFallback() {
   (function() {
     const camImg = document.querySelector('img[src*="/stream"], #camStream, .camera-feed img');
     if (!camImg) return;
-    const baseStream = API_BASE + '/api/stream';
+    const baseStream = (typeof API_BASE !== 'undefined' ? API_BASE : '') + '/api/stream';
     let lastLoad = Date.now();
     camImg.addEventListener('load', () => { lastLoad = Date.now(); });
     camImg.addEventListener('error', () => {
