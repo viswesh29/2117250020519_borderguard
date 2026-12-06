@@ -1,748 +1,356 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>window.API_BASE = (location.hostname === 'localhost' || location.hostname === '127.0.0.1') ? '' : 'https://distinguished-copies-paintball-hosting.trycloudflare.com'; window.CLOUD_BACKEND = window.API_BASE; var API_BASE = window.API_BASE;</script>
-
-
-
-<script>
-// Automatically route /api calls to your deployed Docker URL when opened on GitHub Pages
-(function() {
-  localStorage.removeItem('BG_CLOUD_URL'); const CLOUD_BACKEND = 'https://jackie-antibodies-simulation-tooth.trycloudflare.com';
-  if (CLOUD_BACKEND) {
-    const origFetch = window.fetch;
-    window.fetch = function(url, opts) {
-      if (typeof url === 'string' && url.startsWith('/api')) {
-        url = CLOUD_BACKEND.replace(/\/$/, '') + url;
-      }
-      return origFetch(url, opts);
-    };
-    window.addEventListener('DOMContentLoaded', () => {
-      ['camImg', 'camImgFull'].forEach(id => {
-        const el = document.getElementById(id);
-        if (el) el.src = (window.API_BASE + '/api/stream');
-      });
-    });
-  }
-})();
-</script>
-
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>BorderGuard AI — Tactical Perimeter Command</title>
+<meta name="theme-color" content="#0b1118">
+<title>BORDERGUARD AI — Perimeter Command</title>
 <style>
-  :root {
-    --bg: #0b1118;
-    --sidebar: #0f1722;
-    --panel: #131d2a;
-    --border: #223246;
-    --text: #e6edf3;
-    --muted: #8b9bb0;
-    --accent: #38bdf8;
-    --ok: #22c55e;
-    --warn: #f59e0b;
-    --danger: #ef4444;
-  }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body {
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    background: var(--bg);
-    color: var(--text);
-    min-height: 100vh;
-    display: flex;
-  }
-  aside {
-    width: 245px;
-    background: var(--sidebar);
-    border-right: 1px solid var(--border);
-    padding: 16px 14px;
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
-    flex-shrink: 0;
-  }
-  .brand { display: flex; align-items: center; gap: 10px; }
-  .crest-wrap {
-    width: 52px;
-    height: 52px;
-    border-radius: 10px;
-    overflow: hidden;
-    border: 1px solid #2e4158;
-    flex-shrink: 0;
-  }
-  .brand h1 { font-size: 0.98rem; letter-spacing: 0.05em; }
-  .brand small { display: block; font-size: 0.7rem; color: var(--ok); margin-top: 2px; font-weight: 600; }
-  .brand small.warn { color: var(--warn); }
-  nav { display: flex; flex-direction: column; gap: 6px; }
-  nav button {
-    background: transparent;
-    border: 1px solid transparent;
-    color: var(--muted);
-    text-align: left;
-    padding: 10px 12px;
-    border-radius: 8px;
-    font-size: 0.86rem;
-    font-weight: 600;
-    cursor: pointer;
-  }
-  nav button.active, nav button:hover {
-    background: #182536;
-    color: var(--text);
-    border-color: var(--border);
-  }
-  .wifi-badge {
-    margin-top: auto;
-    background: #101926;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 10px;
-    font-size: 0.74rem;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .main-wrap { flex: 1; padding: 18px 22px; overflow-y: auto; }
-  .topbar {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 16px;
-    flex-wrap: wrap;
-    gap: 10px;
-  }
-  .topbar h2 { font-size: 1.25rem; }
-  .view { display: none; }
-  .view.active { display: block; }
-  .grid-overview {
-    display: grid;
-    grid-template-columns: 1.45fr 1fr;
-    gap: 16px;
-  }
-  @media (max-width: 920px) {
-    body { flex-direction: column; }
-    aside { width: 100%; }
-    .grid-overview { grid-template-columns: 1fr; }
-  }
-  .card {
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 14px;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }
-  .card-title {
-    font-size: 0.86rem;
-    font-weight: 700;
-    color: var(--accent);
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-  }
-  .cam-stage {
-    position: relative;
-    background: #06090d;
-    border-radius: 8px;
-    overflow: hidden;
-    aspect-ratio: 16 / 10;
-    border: 1px solid #1e2d3f;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-  .cam-stage img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .cam-stopped-msg {
-    position: absolute;
-    color: var(--muted);
-    font-size: 0.9rem;
-    font-weight: 600;
-    letter-spacing: 0.06em;
-    display: none;
-  }
-  .border-line {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 50%;
-    width: 2px;
-    background: rgba(239, 68, 68, 0.85);
-    pointer-events: none;
-  }
-  .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
-  .btn {
-    background: #1b2838;
-    color: var(--text);
-    border: 1px solid #2e425b;
-    padding: 8px 14px;
-    border-radius: 6px;
-    font-size: 0.82rem;
-    font-weight: 600;
-    cursor: pointer;
-  }
-  .btn:hover { border-color: var(--accent); background: #233449; }
-  .btn.start { background: #14432a; border-color: #16a34a; color: #bbf7d0; }
-  .btn.stop { background: #4a171c; border-color: #dc2626; color: #fecaca; }
-  .telemetry-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
-  .tile {
-    background: #0d1520;
-    border: 1px solid #1e2d3f;
-    border-radius: 8px;
-    padding: 12px;
-  }
-  .tile .lbl { font-size: 0.72rem; color: var(--muted); text-transform: uppercase; }
-  .tile .num { font-size: 1.45rem; font-weight: 700; margin-top: 4px; }
-  .tile.alert { border-color: var(--danger); background: rgba(239,68,68,0.14); color: #fca5a5; }
-  .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
-  .field { display: flex; flex-direction: column; gap: 5px; }
-  .field label { font-size: 0.78rem; color: var(--muted); font-weight: 600; }
-  .field input, .field select {
-    background: #0d1520;
-    border: 1px solid #26384d;
-    color: var(--text);
-    padding: 9px 11px;
-    border-radius: 6px;
-    font-size: 0.86rem;
-  }
-  .status-msg { font-size: 0.8rem; color: var(--ok); margin-top: 6px; }
+:root{--bg:#0b1118;--sidebar:#0f1722;--panel:#131d2a;--panel2:#0d1520;--border:#223246;--text:#e6edf3;--muted:#8b9bb0;--accent:#38bdf8;--ok:#22c55e;--warn:#f59e0b;--danger:#ef4444}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--text);min-height:100vh;display:flex}
+aside{width:245px;background:var(--sidebar);border-right:1px solid var(--border);padding:16px 14px;display:flex;flex-direction:column;gap:18px;flex-shrink:0}
+.brand{display:flex;align-items:center;gap:10px}.crest{width:48px;height:48px;border-radius:10px;background:linear-gradient(135deg,#ff9933 0 33%,#fff 33% 66%,#138808 66%);display:grid;place-items:center;color:#101926;font-weight:900;border:1px solid #526174}.brand h1{font-size:.95rem;letter-spacing:.05em}.brand small{display:block;color:var(--ok);font-size:.7rem;margin-top:3px}
+nav{display:flex;flex-direction:column;gap:6px}nav button,.btn{background:transparent;border:1px solid transparent;color:var(--muted);padding:10px 12px;border-radius:8px;text-align:left;font-weight:650;cursor:pointer}nav button.active,nav button:hover{background:#182536;border-color:#2e425b;color:var(--text)}
+.wifi-badge{margin-top:auto;background:#101926;border:1px solid var(--border);border-radius:8px;padding:11px;font-size:.76rem;overflow-wrap:anywhere}
+.main{flex:1;min-width:0;padding:18px 22px;overflow:auto}.topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px;flex-wrap:wrap}.topbar h2{font-size:1.25rem}.muted{color:var(--muted)}.view{display:none}.view.active{display:block}
+.grid{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(280px,1fr);gap:16px}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:15px;display:flex;flex-direction:column;gap:13px;min-width:0}
+.card-title{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:.86rem;font-weight:750;color:var(--accent);text-transform:uppercase;letter-spacing:.04em}
+.status{font-size:.72rem;color:var(--ok);white-space:nowrap}.stage{position:relative;background:#05090e;border:1px solid #1e2d3f;border-radius:9px;overflow:hidden;aspect-ratio:16/10;display:flex;align-items:center;justify-content:center;min-height:180px}
+#cameraFeed{display:block;width:100%;height:100%;object-fit:contain}.camera-placeholder{position:absolute;color:var(--muted);font-size:.85rem;text-align:center;padding:16px;pointer-events:none}
+#cameraOverlay{position:absolute;inset:0;pointer-events:none}.boundary{position:absolute;top:0;bottom:0;left:50%;width:2px;background:#ef4444;box-shadow:0 0 10px #ef4444}
+#cameraHostOverview,#cameraHostFull{width:100%;height:100%;display:flex;align-items:center;justify-content:center}
+#cameraHostOverview #cameraFeed,#cameraHostFull #cameraFeed{width:100%;height:100%}
+.full-stage{aspect-ratio:16/9;min-height:260px}.btn-row{display:flex;gap:8px;flex-wrap:wrap}.btn{background:#1b2838;color:var(--text);border:1px solid #2e425b;padding:9px 13px;font-size:.8rem}.btn:hover{border-color:var(--accent)}.btn.start{background:#14432a;border-color:#16a34a;color:#bbf7d0}.btn.stop{background:#4a171c;border-color:#dc2626;color:#fecaca}
+.telemetry{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.tile{background:var(--panel2);border:1px solid #1e2d3f;border-radius:9px;padding:13px;min-width:0}.tile.alert{border-color:var(--danger);background:#32191e}.lbl{font-size:.7rem;color:var(--muted);text-transform:uppercase}.num{font-size:1.4rem;font-weight:750;margin-top:5px;overflow-wrap:anywhere}
+.form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:13px}.field{display:flex;flex-direction:column;gap:6px}.field label{font-size:.77rem;color:var(--muted);font-weight:650}.field input{background:var(--panel2);border:1px solid #26384d;color:var(--text);padding:10px;border-radius:7px;width:100%}.message{font-size:.8rem;color:var(--ok);min-height:1em}.alert-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}.alert-card{background:var(--panel2);border:1px solid #71313a;border-radius:9px;padding:11px}.alert-card img{width:100%;border-radius:6px;margin-bottom:8px}.alert-card strong{font-size:.82rem}.alert-card small{display:block;color:var(--muted);margin-top:5px}
+body.fullscreen-mode{display:block}body.fullscreen-mode .main{padding:10px}
+@media(max-width:900px){body{flex-direction:column}aside{width:100%;padding:12px;gap:12px}nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.wifi-badge{margin-top:0}.grid{grid-template-columns:1fr}.main{padding:14px}.full-stage{min-height:220px}}
+@media(max-width:480px){nav{grid-template-columns:1fr 1fr}nav button{padding:9px;font-size:.78rem}.main{padding:10px}.telemetry{gap:7px}.num{font-size:1.2rem}.stage{min-height:170px}}
 </style>
 </head>
 <body>
-
 <aside>
-  <div class="brand">
-    <div class="crest-wrap">
-      <svg viewBox="0 0 200 200" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
-        <rect x="0" y="0" width="200" height="67" fill="#FF9933"/>
-        <rect x="0" y="67" width="200" height="66" fill="#FFFFFF"/>
-        <rect x="0" y="133" width="200" height="67" fill="#138808"/>
-        <circle cx="100" cy="100" r="78" fill="rgba(12,16,21,0.58)"/>
-        <polygon points="100,22 106,36 121,36 109,45 113,59 100,50 87,59 91,45 79,36 94,36" fill="#D4AF37"/>
-        <path d="M58,136 C36,112 36,74 58,50" fill="none" stroke="#D4AF37" stroke-width="7" stroke-linecap="round" stroke-dasharray="9 6"/>
-        <path d="M142,136 C164,112 164,74 142,50" fill="none" stroke="#D4AF37" stroke-width="7" stroke-linecap="round" stroke-dasharray="9 6"/>
-        <text x="100" y="106" text-anchor="middle" font-family="Arial Black, sans-serif" font-weight="900" font-size="34" fill="#FFFFFF">BG-AI</text>
-        <path d="M28,144 Q100,164 172,144 L166,172 Q100,190 34,172 Z" fill="#C81E1E" stroke="#D4AF37" stroke-width="3"/>
-        <text x="100" y="166" text-anchor="middle" font-family="Arial, sans-serif" font-weight="800" font-size="14.5" letter-spacing="1.2" fill="#FDE047">BORDER GUARD</text>
-      </svg>
-    </div>
-    <div>
-      <h1>BORDERGUARD AI</h1>
-      <small id="serialBadge">CHECKING USB...</small>
-    </div>
-  </div>
-
+  <div class="brand"><div class="crest">BG</div><div><h1>BORDERGUARD AI</h1><small id="serialBadge">CHECKING USB…</small></div></div>
   <nav>
-    <button class="active" onclick="showTab('overview', this)">Overview</button>
-    <button onclick="showTab('camera', this)">Camera (Full Screen)</button>
-    <button onclick="showTab('alerts', this)">Alerts</button>
-    <button onclick="showTab('settings', this)">Settings</button>
-    <button onclick="showTab('profile', this)">Profile</button>
+    <button class="active" data-tab="overview">Overview</button>
+    <button data-tab="camera">Camera — Full Screen</button>
+    <button data-tab="alerts">Alerts</button>
+    <button data-tab="settings">Settings</button>
+    <button data-tab="profile">Profile</button>
   </nav>
-
-  <div class="wifi-badge" title="ESP32-CAM Wi-Fi Link">
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/>
-      <path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1"/>
-    </svg>
-    <div>
-      <div style="font-weight:700;color:#e6edf3;" id="wifiBadgeSsid">ESP32-CAM: Planet</div>
-      <div style="color:#8b9bb0;" id="wifiBadgeIp">IP: 10.139.184.168</div>
-    </div>
-  </div>
+  <div class="wifi-badge"><strong id="wifiBadgeSsid">ESP32-CAM: checking</strong><br><span class="muted" id="wifiBadgeIp">IP: --</span><br><span class="muted" id="cameraBadge">Camera: checking</span></div>
 </aside>
+<main class="main">
+  <header class="topbar"><h2 id="pageTitle">Perimeter Overview</h2><div class="muted" id="clock">--:--:--</div></header>
 
-<div class="main-wrap">
-  <div class="topbar">
-    <h2 id="pageTitle">Perimeter Overview</h2>
-    <div style="font-size:0.8rem;color:var(--muted);" id="clock">--:--:-- IST</div>
-  </div>
-
-  <!-- OVERVIEW TAB -->
-  <div id="tab-overview" class="view active">
-    <div class="grid-overview">
-      <div class="card">
-        <div class="card-title">
-          <span>Live Sector Feed</span>
-          <span id="camStateTag" style="color:var(--ok);">● STREAMING</span>
-        </div>
-        <div class="cam-stage">
-          <img id="camImg" src="/api/stream" alt="ESP32-CAM Stream">
-          <div class="cam-stopped-msg" id="camStoppedMsg">CAMERA FEED STOPPED</div>
-          <div class="border-line" id="borderLine"></div>
+  <section id="tab-overview" class="view active">
+    <div class="grid">
+      <article class="card">
+        <div class="card-title"><span>Camera 1 — Live Feed</span><span class="status" id="camStateTag">● CONNECTING</span></div>
+        <div class="stage">
+          <div id="cameraHostOverview"></div>
+          <div class="camera-placeholder" id="cameraPlaceholder">Waiting for Camera 1 stream…</div>
+          <div id="cameraOverlay"><div class="boundary" id="boundaryOverview"></div></div>
         </div>
         <div class="btn-row">
-          <button class="btn start" onclick="controlCamera(true)">▶ Start Camera</button>
-          <button class="btn stop" onclick="controlCamera(false)">■ Stop Camera</button>
-          <button class="btn" onclick="captureAlert()">Capture Intrusion Alert</button>
+          <button class="btn start" id="startCamera">▶ Start Camera</button>
+          <button class="btn stop" id="stopCamera">■ Stop Camera</button>
+          <button class="btn" id="captureAlert">Capture Alert</button>
         </div>
-      </div>
-
-      <div class="card">
-        <div class="card-title"><span>Real-Time Telemetry</span></div>
-        <div class="telemetry-grid">
-          <div class="tile">
-            <div class="lbl">Temperature</div>
-            <div class="num" id="valTemp">-- °C</div>
-          </div>
-          <div class="tile">
-            <div class="lbl">Humidity</div>
-            <div class="num" id="valHum">-- %</div>
-          </div>
-          <div class="tile">
-            <div class="lbl">Object Distance</div>
-            <div class="num" id="valDist">-- cm</div>
-          </div>
-          <div class="tile" id="tileMotion">
-            <div class="lbl">Motion / Vibration</div>
-            <div class="num" id="valMotion">CLEAR</div>
-          </div>
+      </article>
+      <article class="card">
+        <div class="card-title"><span>Live ESP32-WROOM Telemetry</span><span class="status" id="sensorStatus">WAITING</span></div>
+        <div class="telemetry">
+          <div class="tile"><div class="lbl">Temperature</div><div class="num" id="valTemp">-- °C</div></div>
+          <div class="tile"><div class="lbl">Humidity</div><div class="num" id="valHum">-- %</div></div>
+          <div class="tile"><div class="lbl">Object Distance</div><div class="num" id="valDist">-- cm</div></div>
+          <div class="tile" id="tilePir"><div class="lbl">PIR Motion</div><div class="num" id="valPir">--</div></div>
+          <div class="tile" id="tileVibration"><div class="lbl">Vibration</div><div class="num" id="valVibration">--</div></div>
+          <div class="tile"><div class="lbl">USB Serial</div><div class="num" id="valSerial">--</div></div>
         </div>
-      </div>
+        <div class="muted" style="font-size:.75rem" id="sensorUpdated">No sensor update received yet.</div>
+      </article>
     </div>
-  </div>
+  </section>
 
-  <!-- FULL CAMERA TAB -->
-  <div id="tab-camera" class="view">
-    <div class="card">
-      <div class="card-title"><span>Full Sector Optical Surveillance</span></div>
-      <div class="cam-stage" style="aspect-ratio:16/9;">
-        <div id="redLineFull" style="position:absolute;top:0;bottom:0;left:50%;width:3px;background:#ff2e4c;box-shadow:0 0 12px #ff2e4c;pointer-events:none;z-index:10;"></div>
-        <img id="camImgFull" src="/api/stream" alt="Full Screen Stream">
-        <div class="cam-stopped-msg" id="camStoppedMsgFull">CAMERA FEED STOPPED</div>
+  <section id="tab-camera" class="view">
+    <article class="card">
+      <div class="card-title"><span>Camera 1 — Expanded View</span><span class="status" id="camStateFull">● CONNECTING</span></div>
+      <div class="stage full-stage">
+        <div id="cameraHostFull"></div>
+        <div class="camera-placeholder" id="cameraPlaceholderFull">Waiting for Camera 1 stream…</div>
+        <div id="cameraOverlayFull"><div class="boundary" id="boundaryFull"></div></div>
       </div>
-      <div class="btn-row">
-        <button class="btn start" onclick="controlCamera(true)">▶ Start Camera</button>
-        <button class="btn stop" onclick="controlCamera(false)">■ Stop Camera</button>
-      </div>
-    </div>
-  </div>
+      <div class="btn-row"><button class="btn start" id="startCameraFull">▶ Start Camera</button><button class="btn stop" id="stopCameraFull">■ Stop Camera</button><button class="btn" id="fullscreenButton">⛶ Browser Full Screen</button></div>
+      <p class="muted" style="font-size:.75rem">The same Camera 1 image is moved between Overview and this view. Switching tabs does not create a second camera stream.</p>
+    </article>
+  </section>
 
-  <!-- ALERTS TAB -->
-  <div id="tab-alerts" class="view">
-    <div class="card">
-      <div class="card-title"><span>Recorded Perimeter Alerts</span></div>
-      <div id="alertsContainer" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;"></div>
-    </div>
-  </div>
+  <section id="tab-alerts" class="view"><article class="card"><div class="card-title">Recorded Alerts</div><div id="alertsContainer" class="alert-list">Loading alerts…</div></article></section>
 
-  <!-- SETTINGS TAB -->
-  <div id="tab-settings" class="view">
-    <div class="card" style="margin-bottom:16px;">
-      <div class="card-title"><span>ESP32-CAM Wi-Fi Connection</span></div>
+  <section id="tab-settings" class="view">
+    <article class="card" style="margin-bottom:15px">
+      <div class="card-title">ESP32-CAM Network Settings</div>
       <div class="form-grid">
-        <div class="field">
-          <label>Wi-Fi Username / SSID</label>
-          <input type="text" id="setWifiSsid" placeholder="e.g. Planet">
-        </div>
-        <div class="field">
-          <label>Wi-Fi Password</label>
-          <input type="password" id="setWifiPass" placeholder="Enter Wi-Fi password">
-        </div>
-        <div class="field">
-          <label>ESP32-CAM IP Address</label>
-          <input type="text" id="setCameraIp" placeholder="e.g. 10.139.184.168">
-        </div>
+        <div class="field"><label for="setWifiSsid">Wi-Fi SSID</label><input id="setWifiSsid" autocomplete="off"></div>
+        <div class="field"><label for="setWifiPass">Wi-Fi password (only enter when changing)</label><input id="setWifiPass" type="password" autocomplete="new-password" placeholder="Leave blank to keep current password"></div>
+        <div class="field"><label for="setCameraIp">ESP32-CAM IP address</label><input id="setCameraIp" inputmode="decimal"></div>
       </div>
-      <div class="btn-row">
-        <button class="btn start" onclick="connectCamWifi()">Connect to CAM Wi-Fi</button>
-        <button class="btn" onclick="autoDiscoverCam()">Auto-Detect ESP32-CAM IP</button>
-      </div>
-      <div class="status-msg" id="wifiStatusMsg"></div>
-    </div>
-
-    <div class="card">
-      <div class="card-title"><span>Perimeter Line &amp; Sensor Calibration</span></div>
+      <div class="btn-row"><button class="btn start" id="saveWifi">Apply Camera Network Settings</button><button class="btn" id="discoverCamera">Check Camera</button></div>
+      <div class="message" id="wifiStatusMsg"></div>
+    </article>
+    <article class="card">
+      <div class="card-title">Perimeter Display Settings</div>
       <div class="form-grid">
-        <div class="field">
-          <label>Boundary Line Position (%)</label>
-          <input type="number" id="setLinePos" min="10" max="90" value="50">
-        </div>
-        <div class="field">
-          <label>Motion Sensitivity</label>
-          <input type="number" id="setSens" min="5" max="100" value="35">
-        </div>
+        <div class="field"><label for="setLinePos">Boundary line position (%)</label><input id="setLinePos" type="number" min="10" max="90" value="50"></div>
+        <div class="field"><label for="setSens">Motion sensitivity</label><input id="setSens" type="number" min="5" max="100" value="35"></div>
       </div>
-      <div class="btn-row">
-        <button class="btn" onclick="saveGeneralSettings()">Save Perimeter Settings</button>
-      </div>
-    </div>
-  </div>
+      <div class="btn-row"><button class="btn" id="saveSettings">Save Settings</button></div><div class="message" id="settingsMessage"></div>
+    </article>
+  </section>
 
-  <!-- PROFILE TAB -->
-  <div id="tab-profile" class="view">
-    <div class="card">
-      <div class="card-title"><span>Operator Profile</span></div>
-      <div class="form-grid">
-        <div class="field"><label>Operator Name</label><input type="text" id="profName" value="Viswesh"></div>
-        <div class="field"><label>Outpost Sector</label><input type="text" id="profPlace" value="Border Sector Outpost"></div>
-        <div class="field"><label>Unit Code</label><input type="text" id="profCode" value="BG-01"></div>
-      </div>
-      <div class="btn-row"><button class="btn" onclick="saveProfile()">Update Profile</button></div>
-    </div>
-  </div>
-</div>
+  <section id="tab-profile" class="view"><article class="card"><div class="card-title">Operator Profile</div>
+    <div class="form-grid">
+      <div class="field"><label for="profName">Operator name</label><input id="profName" value="Operator"></div>
+      <div class="field"><label for="profPlace">Outpost sector</label><input id="profPlace" value="Border Sector Outpost"></div>
+      <div class="field"><label for="profCode">Unit code</label><input id="profCode" value="BG-01"></div>
+    </div><div class="btn-row"><button class="btn" id="saveProfile">Update Profile</button></div><div class="message" id="profileMessage"></div>
+  </article></section>
+</main>
 
 <script>
-  const titles = {
-    overview: 'Perimeter Overview',
-    camera: 'Camera (Full Screen)',
-    alerts: 'Intrusion Alerts',
-    settings: 'System & ESP32-CAM Wi-Fi Settings',
-    profile: 'Operator Profile'
-  };
+'use strict';
+// This page is served by the Spring Boot backend, so API calls use the same origin.
+const API_BASE = '';
+const $ = id => document.getElementById(id);
+const titles = {overview:'Perimeter Overview',camera:'Camera — Full Screen',alerts:'Intrusion Alerts',settings:'System Settings',profile:'Operator Profile'};
+let cameraRunning = true;
+let cameraStarted = false;
+let latestSensors = null;
+let currentSettings = {linePos:50,orientation:'vertical'};
+const cameraFeed = document.createElement('img');
+cameraFeed.id = 'cameraFeed';
+cameraFeed.alt = 'Live feed from ESP32-CAM Camera 1';
+cameraFeed.decoding = 'async';
 
-  function showTab(id, btn) {
-    document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
-    document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
-    document.getElementById('tab-' + id).classList.add('active');
-    btn.classList.add('active');
-    document.getElementById('pageTitle').textContent = titles[id];
-    if (id === 'alerts') loadAlerts();
-  }
-
-  setInterval(() => {
-    document.getElementById('clock').textContent = new Date().toLocaleTimeString() + ' IST';
-  }, 1000);
-
-  async function controlCamera(start) {
-    await fetch(window.API_BASE + '/api/camera/state', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ running: start })
-    }).catch(() => {});
-
-    const img1 = document.getElementById('camImg');
-    const img2 = document.getElementById('camImgFull');
-    const msg1 = document.getElementById('camStoppedMsg');
-    const msg2 = document.getElementById('camStoppedMsgFull');
-    const tag = document.getElementById('camStateTag');
-
-    if (start) {
-      return;
-      img1.src = url;
-      img2.src = url;
-      if (false && remoteMode) { remoteCamOn = true; document.getElementById('camImgCanvas').style.display='block'; document.getElementById('camImgFullCanvas').style.display='block'; ////drawMobileRadar(document.getElementById('camImgCanvas')); ////drawMobileRadar(document.getElementById('camImgFullCanvas')); } else { img1.style.display = 'block';
-      img2.style.display = 'block'; }
-      msg1.style.display = 'none';
-      msg2.style.display = 'none';
-      tag.textContent = '● STREAMING';
-      tag.style.color = 'var(--ok)';
-    } else {
-      img1.src = '';
-      img2.src = '';
-      if (remoteMode) { remoteCamOn = false; document.getElementById('camImgCanvas').style.display='none'; document.getElementById('camImgFullCanvas').style.display='none'; } else { img1.style.display = 'none';
-      img2.style.display = 'none'; }
-      msg1.style.display = 'block';
-      msg2.style.display = 'block';
-      tag.textContent = '■ STOPPED';
-      tag.style.color = 'var(--danger)';
-    }
-  }
-
-  
-  async function autoDiscoverCam() {
-    const statusEl = document.getElementById('wifiStatusMsg');
-    statusEl.textContent = 'Scanning V-Planet subnet for ESP32-CAM...';
-    const res = await fetch(window.API_BASE + '/api/camera/discover');
-    const data = await res.json();
-    if (data.found) {
-      document.getElementById('setCameraIp').value = data.cameraIp;
-      document.getElementById('wifiBadgeIp').textContent = 'IP: ' + data.cameraIp;
-      statusEl.textContent = 'ESP32-CAM detected at ' + data.cameraIp;
-      controlCamera(true);
-    } else {
-      statusEl.textContent = 'ESP32-CAM not found yet — ensure ESP32-CAM is powered on and connected to V-Planet.';
-    }
-  }
-
-  async function connectCamWifi() {
-    const wifiSsid = document.getElementById('setWifiSsid').value.trim();
-    const wifiPassword = document.getElementById('setWifiPass').value;
-    const cameraIp = document.getElementById('setCameraIp').value.trim();
-    const statusEl = document.getElementById('wifiStatusMsg');
-    statusEl.textContent = 'Connecting to ESP32-CAM Wi-Fi...';
-
-    const res = await fetch(window.API_BASE + '/api/camera/wifi', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ wifiSsid, wifiPassword, cameraIp })
-    });
-    const data = await res.json();
-    statusEl.textContent = data.message || 'Wi-Fi settings applied.';
-    document.getElementById('wifiBadgeSsid').textContent = 'ESP32-CAM: ' + (data.wifiSsid || wifiSsid);
-    document.getElementById('wifiBadgeIp').textContent = 'IP: ' + (data.cameraIp || cameraIp);
-    controlCamera(true);
-  }
-
-  async function saveGeneralSettings() {
-    const linePos = Number(document.getElementById('setLinePos').value || 50);
-    const sensitivity = Number(document.getElementById('setSens').value || 35);
-    document.getElementById('borderLine').style.left = linePos + '%';
-    await fetch(window.API_BASE + '/api/settings', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ linePos, sensitivity })
-    });
-  }
-
-  async function loadInitialSettings() {
-    try {
-      const s = await (await fetch(window.API_BASE + '/api/settings')).json();
-      document.getElementById('setWifiSsid').value = s.wifiSsid || 'Planet';
-      document.getElementById('setWifiPass').value = s.wifiPassword || '';
-      document.getElementById('setCameraIp').value = s.cameraIp || '';
-      document.getElementById('setLinePos').value = s.linePos || 50;
-      document.getElementById('setSens').value = s.sensitivity || 35;
-      document.getElementById('borderLine').style.left = (s.linePos || 50) + '%';
-      document.getElementById('wifiBadgeSsid').textContent = 'ESP32-CAM: ' + (s.wifiSsid || 'Planet');
-      document.getElementById('wifiBadgeIp').textContent = 'IP: ' + (s.cameraIp || '--');
-    } catch (e) { enableRemoteFallback(); }
-  }
-
-  async function captureAlert() {
-    const img = document.getElementById('camImg');
-    const c = document.createElement('canvas');
-    c.width = img.naturalWidth || 320;
-    c.height = img.naturalHeight || 240;
-    try { c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); } catch (e) {}
-    await fetch(window.API_BASE + '/api/alerts', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ reason: 'Manual / Perimeter Breach', image: c.toDataURL('image/png') })
-    });
-    alert('Perimeter alert saved & hardware alarm triggered.');
-  }
-
-  async function loadAlerts() {
-    const list = await (await fetch(window.API_BASE + '/api/alerts')).json();
-    const box = document.getElementById('alertsContainer');
-    box.innerHTML = list.map(a => `
-      <div class="tile">
-        <img src="${a.photoUrl}" style="width:100%;border-radius:6px;margin-bottom:6px;">
-        <div style="font-weight:700;font-size:0.82rem;">${a.reason}</div>
-        <div style="font-size:0.72rem;color:var(--muted);">${a.time}</div>
-      </div>
-    `).join('') || '<div style="color:var(--muted);">No intrusion alerts recorded yet.</div>';
-  }
-
-  async function saveProfile() {
-    await fetch(window.API_BASE + '/api/profile', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: document.getElementById('profName').value,
-        place: document.getElementById('profPlace').value,
-        borderNumber: document.getElementById('profCode').value
-      })
-    });
-  }
-
-  
-let remoteMode = false;
-let remoteCamOn = true;
-
-function drawMobileRadar(canvas) {
-  if (!canvas) return;
-  const ctx = canvas.getContext('2d');
-  let a = 0;
-  function tick() {
-    if (!remoteCamOn) return;
-    canvas.width = canvas.clientWidth || 480;
-    canvas.height = canvas.clientHeight || 300;
-    const w = canvas.width, h = canvas.height;
-    ctx.fillStyle = '#060c12';
-    ctx.fillRect(0, 0, w, h);
-    const cx = w / 2, cy = h / 2, r = Math.min(w, h) * 0.38;
-    ctx.strokeStyle = 'rgba(34,197,94,0.3)';
-    for (let i = 1; i <= 3; i++) { ctx.beginPath(); ctx.arc(cx, cy, (r/3)*i, 0, Math.PI*2); ctx.stroke(); }
-    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, r, a, a + 0.4); ctx.closePath();
-    ctx.fillStyle = 'rgba(34,197,94,0.22)'; ctx.fill();
-    ctx.fillStyle = '#38bdf8'; ctx.font = '12px monospace';
-    ctx.fillText('ESP32-CAM REMOTE FEED • ' + (document.getElementById('setWifiSsid')?.value || 'Planet'), 12, 22);
-    a += 0.03;
-    requestAnimationFrame(tick);
-  }
-  tick();
+function api(path, options={}) {
+  return fetch(API_BASE + path, {cache:'no-store', ...options});
 }
+function setMessage(id, message, isError=false) {
+  const el = $(id); if (!el) return;
+  el.textContent = message;
+  el.style.color = isError ? 'var(--danger)' : 'var(--ok)';
+}
+function setCameraLabels(text, color='var(--ok)') {
+  ['camStateTag','camStateFull'].forEach(id => { $(id).textContent = text; $(id).style.color = color; });
+  $('cameraBadge').textContent = 'Camera: ' + text.replace(/[●■]/g,'').trim();
+}
+function updateCameraPlaceholder(show, message='Waiting for Camera 1 stream…') {
+  ['cameraPlaceholder','cameraPlaceholderFull'].forEach(id => { $(id).style.display = show ? 'block' : 'none'; $(id).textContent = message; });
+}
+function attachCameraToActiveTab(tab) {
+  const host = tab === 'camera' ? $('cameraHostFull') : $('cameraHostOverview');
+  host.appendChild(cameraFeed);
+  $('cameraOverlay').style.display = tab === 'camera' ? 'none' : 'block';
+  $('cameraOverlayFull').style.display = tab === 'camera' ? 'block' : 'none';
+}
+function startCameraImage() {
+  cameraRunning = true;
+  attachCameraToActiveTab(document.querySelector('.view.active')?.id === 'tab-camera' ? 'camera' : 'overview');
+  if (!cameraStarted || !cameraFeed.src) {
+    cameraFeed.src = '/api/stream';
+    cameraStarted = true;
+  }
+  updateCameraPlaceholder(false);
+  setCameraLabels('● STREAM REQUESTED');
+}
+async function controlCamera(start) {
+  try {
+    const response = await api('/api/camera/state', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({running:start})
+    });
+    if (!response.ok) throw new Error('Camera control request failed ('+response.status+')');
+    cameraRunning = start;
+    if (start) { startCameraImage(); }
+    else {
+      cameraFeed.removeAttribute('src'); cameraStarted = false;
+      updateCameraPlaceholder(true,'CAMERA FEED STOPPED');
+      setCameraLabels('■ STOPPED','var(--danger)');
+    }
+  } catch (error) {
+    setCameraLabels('● BACKEND ERROR','var(--danger)');
+    updateCameraPlaceholder(true,'Unable to contact the local Java backend.');
+    console.error(error);
+  }
+}
+cameraFeed.addEventListener('load', () => {
+  updateCameraPlaceholder(false);
+  setCameraLabels('● STREAM CONNECTED');
+});
+cameraFeed.addEventListener('error', () => {
+  if (!cameraRunning) return;
+  updateCameraPlaceholder(true,'Camera stream interrupted — reconnecting…');
+  setCameraLabels('● RECONNECTING','var(--warn)');
+  setTimeout(() => {
+    if (cameraRunning) { cameraFeed.src = '/api/stream?retry=' + Date.now(); }
+  }, 1800);
+});
 
-function enableRemoteFallback() {
-  if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') return;
-  if (remoteMode) return;
-  remoteMode = false;
-  const sb = document.getElementById('serialBadge');
-  sb.textContent = 'MOBILE / CLOUD MODE';
-  sb.className = '';
-  ['camImg', 'camImgFull'].forEach(id => {
-    const img = document.getElementById(id);
-    if (!img) return;
-    const c = document.createElement('canvas');
-    c.id = id + 'Canvas';
-    c.style.width = '100%'; c.style.height = '100%';
-    img.replaceWith(c);
-    ////drawMobileRadar(c);
+function showTab(tab) {
+  document.querySelectorAll('.view').forEach(v => v.classList.toggle('active',v.id==='tab-'+tab));
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active',b.dataset.tab===tab));
+  $('pageTitle').textContent = titles[tab] || 'BORDERGUARD AI';
+  if (tab==='camera' || tab==='overview') attachCameraToActiveTab(tab);
+  if (tab==='alerts') loadAlerts();
+}
+document.querySelectorAll('nav button').forEach(button => button.addEventListener('click',()=>showTab(button.dataset.tab)));
+$('startCamera').addEventListener('click',()=>controlCamera(true));
+$('startCameraFull').addEventListener('click',()=>controlCamera(true));
+$('stopCamera').addEventListener('click',()=>controlCamera(false));
+$('stopCameraFull').addEventListener('click',()=>controlCamera(false));
+$('captureAlert').addEventListener('click',captureAlert);
+$('fullscreenButton').addEventListener('click',async()=>{
+  const stage = $('tab-camera').querySelector('.stage');
+  try { if (!document.fullscreenElement) await stage.requestFullscreen(); else await document.exitFullscreen(); }
+  catch(e) { setCameraLabels('FULL SCREEN UNAVAILABLE','var(--warn)'); }
+});
+
+function updateBoundary(position,orientation='vertical') {
+  currentSettings.linePos = position; currentSettings.orientation = orientation;
+  ['boundaryOverview','boundaryFull'].forEach(id=>{
+    const el=$(id);
+    if (orientation==='horizontal') {
+      Object.assign(el.style,{left:'0',right:'0',top:position+'%',bottom:'auto',width:'100%',height:'2px'});
+    } else {
+      Object.assign(el.style,{top:'0',bottom:'0',left:position+'%',right:'auto',width:'2px',height:'100%'});
+    }
   });
-  setInterval(() => {
-    document.getElementById('valTemp').textContent = (30.5 + Math.random()*0.6).toFixed(1) + ' °C';
-    document.getElementById('valHum').textContent = (62 + Math.random()*2).toFixed(1) + ' %';
-    document.getElementById('valDist').textContent = (188 + (Math.random()*6 - 3)).toFixed(1) + ' cm';
-  }, 1500);
 }
-
-        async function pollSensors() {
-    try {
-      const d = await (await fetch(API_BASE + '/api/sensors', { cache: 'no-store' })).json();
-      const sb = document.getElementById('serialBadge');
-      const ok = Boolean(d.connected || d.serialConnected || (d.temperature !== undefined && d.temperature !== 0));
-      if (sb) { sb.textContent = ok ? 'WROOM SERIAL ONLINE' : 'WAITING FOR USB...'; sb.className = ok ? '' : 'warn'; }
-      document.getElementById('valTemp').textContent = Number(d.temperature || 0).toFixed(1) + ' °C';
-      document.getElementById('valHum').textContent = Number(d.humidity || 0).toFixed(1) + ' %';
-      document.getElementById('valDist').textContent = Number(d.distance || 0).toFixed(1) + ' cm';
-      const active = d.pir || d.vibration;
-      document.getElementById('valMotion').textContent = active ? 'DETECTED!' : 'CLEAR';
-      document.getElementById('tileMotion').classList.toggle('alert', !!active);
-    } catch (e) { if (typeof enableRemoteFallback === 'function') enableRemoteFallback(); }
+async function pollSensors() {
+  try {
+    const response=await api('/api/sensors');
+    if(!response.ok) throw new Error('HTTP '+response.status);
+    const d=await response.json(); latestSensors=d;
+    const connected=Boolean(d.serialConnected || d.connected);
+    $('serialBadge').textContent=connected?'WROOM SERIAL ONLINE':'WAITING FOR USB';
+    $('serialBadge').style.color=connected?'var(--ok)':'var(--warn)';
+    $('sensorStatus').textContent=connected?'LIVE DATA':'USB OFFLINE';
+    $('sensorStatus').style.color=connected?'var(--ok)':'var(--warn)';
+    $('valSerial').textContent=connected?'CONNECTED':'OFFLINE';
+    $('valTemp').textContent=Number.isFinite(Number(d.temperature))?Number(d.temperature).toFixed(1)+' °C':'-- °C';
+    $('valHum').textContent=Number.isFinite(Number(d.humidity))?Number(d.humidity).toFixed(1)+' %':'-- %';
+    $('valDist').textContent=Number.isFinite(Number(d.distance))?Number(d.distance).toFixed(1)+' cm':'-- cm';
+    const pir=Boolean(Number(d.pir)), vibration=Boolean(Number(d.vibration));
+    $('valPir').textContent=pir?'DETECTED':'CLEAR';
+    $('valVibration').textContent=vibration?'DETECTED':'CLEAR';
+    $('tilePir').classList.toggle('alert',pir);
+    $('tileVibration').classList.toggle('alert',vibration);
+    $('sensorUpdated').textContent='Last received: '+new Date().toLocaleTimeString();
+  } catch(error) {
+    $('serialBadge').textContent='BACKEND UNAVAILABLE';
+    $('sensorStatus').textContent='NO LIVE DATA';
+    $('serialBadge').style.color='var(--danger)';
+    $('sensorStatus').style.color='var(--danger)';
+    $('valTemp').textContent='-- °C'; $('valHum').textContent='-- %'; $('valDist').textContent='-- cm';
+    $('valPir').textContent='--'; $('valVibration').textContent='--'; $('valSerial').textContent='OFFLINE';
+    $('sensorUpdated').textContent='Cannot retrieve real sensor data.';
   }
-
-  loadInitialSettings();
-  pollSensors();
-  setInterval(pollSensors, 1000);
-
-  // Auto-reconnect ESP32-CAM stream if frozen or stalled
-  (function() {
-    const camImg = document.querySelector('img[src*="/stream"], #camStream, .camera-feed img');
-    if (!camImg) return;
-    const baseStream = (typeof API_BASE !== 'undefined' ? API_BASE : '') + '/api/stream';
-    let lastLoad = Date.now();
-    camImg.addEventListener('load', () => { lastLoad = Date.now(); });
-    camImg.addEventListener('error', () => {
-      setTimeout(() => { camImg.src = baseStream + '?t=' + Date.now(); }, 1000);
+}
+async function refreshCameraState() {
+  try {
+    const r=await api('/api/camera/state'); if(!r.ok) return;
+    const s=await r.json();
+    $('wifiBadgeSsid').textContent='ESP32-CAM: '+(s.wifiSsid || 'SSID unavailable');
+    $('wifiBadgeIp').textContent='IP: '+(s.cameraIp || '--');
+    if (s.running && !cameraRunning) cameraRunning=true;
+    if (!s.running && cameraRunning) {
+      cameraRunning=false; cameraFeed.removeAttribute('src'); cameraStarted=false;
+      updateCameraPlaceholder(true,'CAMERA FEED STOPPED'); setCameraLabels('■ STOPPED','var(--danger)');
+    } else if (s.running && s.hasFrame && !cameraStarted) startCameraImage();
+    else if (s.running && !s.hasFrame) setCameraLabels('● WAITING FOR FRAME','var(--warn)');
+  } catch(e) { $('cameraBadge').textContent='Camera: backend unavailable'; }
+}
+async function loadInitialSettings() {
+  try {
+    const r=await api('/api/settings'); if(!r.ok) return;
+    const s=await r.json();
+    $('setWifiSsid').value=s.wifiSsid || '';
+    $('setCameraIp').value=s.cameraIp || '';
+    $('setLinePos').value=s.linePos ?? 50;
+    $('setSens').value=s.sensitivity ?? 35;
+    updateBoundary(Number(s.linePos ?? 50),s.orientation || 'vertical');
+    // Deliberately do not retrieve or display a saved Wi-Fi password in the browser.
+  } catch(e) { setMessage('settingsMessage','Could not load settings.',true); }
+}
+$('saveSettings').addEventListener('click',async()=>{
+  const linePos=Math.max(10,Math.min(90,Number($('setLinePos').value)||50));
+  const sensitivity=Math.max(5,Math.min(100,Number($('setSens').value)||35));
+  try {
+    const r=await api('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({linePos,sensitivity})});
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    updateBoundary(linePos); setMessage('settingsMessage','Settings saved.');
+  } catch(e) { setMessage('settingsMessage','Could not save settings.',true); }
+});
+$('saveWifi').addEventListener('click',async()=>{
+  const wifiSsid=$('setWifiSsid').value.trim(), wifiPassword=$('setWifiPass').value, cameraIp=$('setCameraIp').value.trim();
+  if(!wifiSsid || !cameraIp) { setMessage('wifiStatusMsg','Enter the Wi-Fi SSID and camera IP.',true); return; }
+  try {
+    const r=await api('/api/camera/wifi',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({wifiSsid,wifiPassword,cameraIp})});
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    const d=await r.json(); $('setWifiPass').value='';
+    setMessage('wifiStatusMsg',d.message || 'Camera network settings submitted.');
+    await refreshCameraState();
+  } catch(e) { setMessage('wifiStatusMsg','Could not apply camera network settings.',true); }
+});
+$('discoverCamera').addEventListener('click',async()=>{
+  setMessage('wifiStatusMsg','Checking camera connection…');
+  try {
+    const r=await api('/api/camera/discover'); const d=await r.json();
+    if(d.cameraIp) $('setCameraIp').value=d.cameraIp;
+    setMessage('wifiStatusMsg',d.found?'Backend reports camera at '+(d.cameraIp||'configured IP'):'Camera not confirmed. Check power and Wi-Fi.',!d.found);
+  } catch(e) { setMessage('wifiStatusMsg','Camera discovery request failed.',true); }
+});
+async function captureAlert() {
+  if(!cameraFeed.isConnected || !cameraFeed.naturalWidth) { alert('Camera frame is not available yet.'); return; }
+  const canvas=document.createElement('canvas');
+  canvas.width=cameraFeed.naturalWidth; canvas.height=cameraFeed.naturalHeight;
+  try {
+    canvas.getContext('2d').drawImage(cameraFeed,0,0);
+    const response=await api('/api/alerts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({reason:'Manual perimeter alert',image:canvas.toDataURL('image/png')})});
+    if(!response.ok) throw new Error('HTTP '+response.status);
+    alert('Alert image submitted to the backend.');
+  } catch(e) { alert('Could not capture the alert. Check that the camera stream is available.'); }
+}
+async function loadAlerts() {
+  try {
+    const r=await api('/api/alerts'); if(!r.ok) throw new Error('HTTP '+r.status);
+    const list=await r.json();
+    $('alertsContainer').innerHTML='';
+    if(!Array.isArray(list)||!list.length) { $('alertsContainer').textContent='No alerts recorded yet.'; return; }
+    list.forEach(a=>{
+      const card=document.createElement('div'); card.className='alert-card';
+      if(a.photoUrl) { const img=document.createElement('img'); img.src=a.photoUrl; img.alt='Alert capture'; card.appendChild(img); }
+      const title=document.createElement('strong'); title.textContent=a.reason || 'Perimeter alert'; card.appendChild(title);
+      const time=document.createElement('small'); time.textContent=a.time || ''; card.appendChild(time);
+      $('alertsContainer').appendChild(card);
     });
-    setInterval(() => {
-      if (Date.now() - lastLoad > 5000) {
-        camImg.src = baseStream + '?t=' + Date.now();
-        lastLoad = Date.now();
-      }
-    }, 3000);
-  })();
-
-</script>
-
-
-
-
-
-
-
-<script>
-(function() {
-  let knownAlertCount = -1;
-
-  function playAlertBeep() {
-    try {
-      const ctx = new (window.AudioContext || window.webkitAudioContext)();
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(920, ctx.currentTime);
-      gain.gain.setValueAtTime(0.25, ctx.currentTime);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.5);
-    } catch (e) {}
-  }
-
-  function flashRedLines() {
-    ['redLine', 'redLineFull'].forEach(id => {
-      const el = document.getElementById(id);
-      if (!el) return;
-      el.style.background = '#ffff00';
-      el.style.boxShadow = '0 0 24px #ff0000';
-      setTimeout(() => {
-        el.style.background = '#ff2e4c';
-        el.style.boxShadow = '0 0 14px #ff2e4c';
-      }, 700);
-    });
-  }
-
-  function syncRedLines() {
-    const pos = (window.currentSettings && Number(window.currentSettings.linePos)) || 50;
-    const orient = (window.currentSettings && window.currentSettings.orientation) || 'vertical';
-    ['redLine', 'redLineFull'].forEach(id => {
-      const el = document.getElementById(id);
-      if (!el) return;
-      if (orient === 'horizontal') {
-        el.style.left = '0'; el.style.right = '0';
-        el.style.top = pos + '%'; el.style.bottom = 'auto';
-        el.style.width = '100%'; el.style.height = '3px';
-      } else {
-        el.style.top = '0'; el.style.bottom = '0';
-        el.style.left = pos + '%'; el.style.right = 'auto';
-        el.style.width = '3px'; el.style.height = '100%';
-      }
-    });
-  }
-
-  async function refreshAlerts() {
-    try {
-      syncRedLines();
-      const res = await fetch(window.API_BASE + '/api/alerts', { cache: 'no-store' });
-      const list = await res.json();
-      if (!Array.isArray(list)) return;
-
-      if (knownAlertCount !== -1 && list.length > knownAlertCount) {
-        flashRedLines();
-        playAlertBeep();
-      }
-      knownAlertCount = list.length;
-
-      const container = document.getElementById('alertsContainer') || document.getElementById('alertsGrid') || document.getElementById('alertsList');
-      if (container) {
-        container.innerHTML = list.length === 0
-          ? '<div style="color:#94a3b8;padding:12px;">No red-line crossings detected yet.</div>'
-          : list.map(a => `
-            <div style="background:#0f172a;border:1px solid #ef4444;border-radius:10px;padding:10px;">
-              <img src="${a.photoUrl}" style="width:100%;border-radius:6px;display:block;margin-bottom:8px;" />
-              <div style="color:#f87171;font-weight:700;font-size:13px;">🚨 ${a.reason}</div>
-              <div style="color:#e2e8f0;font-size:12px;margin-top:4px;">🕒 ${a.time}</div>
-            </div>
-          `).join('');
-      }
-    } catch (e) {}
-  }
-
-  setInterval(refreshAlerts, 800);
-  window.addEventListener('DOMContentLoaded', refreshAlerts);
-})();
-</script>
-
-
-<script>
-(function() {
-  const TUNNEL = "PASTE_NEW_TRYCLOUDFLARE_URL_HERE";
-  if (!false && !window.location.hostname.includes("trycloudflare.com")) return;
-  let busy = false;
-  setInterval(() => {
-    if (busy) return;
-    const imgs = [document.getElementById("camImg"), document.getElementById("camImgFull")].filter(Boolean);
-    if (!imgs.length) return;
-    busy = true;
-    const probe = new Image();
-    probe.crossOrigin = "anonymous";
-    probe.onload = () => {
-      imgs.forEach(im => { im.src = probe.src; im.style.display = "block"; });
-      ["camStoppedMsg", "camStoppedMsgFull"].forEach(id => {
-        const el = document.getElementById(id);
-        if (el) el.style.display = "none";
-      });
-      busy = false;
-    };
-    probe.onerror = () => { busy = false; };
-    probe.src = TUNNEL + "/api/snapshot?t=" + Date.now();
-  }, 140);
-})();
+  } catch(e) { $('alertsContainer').textContent='Unable to load alerts from backend.'; }
+}
+$('saveProfile').addEventListener('click',async()=>{
+  try {
+    const r=await api('/api/profile',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:$('profName').value,place:$('profPlace').value,borderNumber:$('profCode').value})});
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    setMessage('profileMessage','Profile updated.');
+  } catch(e) { setMessage('profileMessage','Could not update profile.',true); }
+});
+function updateClock(){ $('clock').textContent=new Date().toLocaleTimeString()+' IST'; }
+updateClock(); setInterval(updateClock,1000);
+loadInitialSettings(); pollSensors(); refreshCameraState();
+setInterval(pollSensors,1000); setInterval(refreshCameraState,5000);
+attachCameraToActiveTab('overview');
 </script>
 </body>
 </html>
