@@ -8,7 +8,7 @@
 <script>
 // Automatically route /api calls to your deployed Docker URL when opened on GitHub Pages
 (function() {
-  const CLOUD_BACKEND = 'https://berkeley-doctrine-activities-deeply.trycloudflare.com';
+  const CLOUD_BACKEND = 'https://him-reader-astrology-maintained.trycloudflare.com';
   const isLocal = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
   window.API_BASE = isLocal ? '' : CLOUD_BACKEND;
   window.CLOUD_BACKEND = CLOUD_BACKEND;
@@ -21,7 +21,7 @@
       return origFetch(url, opts);
     };
     window.addEventListener('DOMContentLoaded', () => {
-      ['camImg', 'camImgFull'].forEach(id => {
+      ['camImg'].forEach(id => {
         const el = document.getElementById(id);
         if (el) {
           el.crossOrigin = 'anonymous';
@@ -316,7 +316,7 @@ var API_BASE = window.API_BASE;
       <div class="card-title"><span>Full Sector Optical Surveillance</span></div>
       <div class="cam-stage" style="aspect-ratio:16/9;">
         <div id="redLineFull" style="position:absolute;top:0;bottom:0;left:50%;width:3px;background:#ff2e4c;box-shadow:0 0 12px #ff2e4c;pointer-events:none;z-index:10;"></div>
-        <img id="camImgFull" src="/api/stream" alt="Full Screen Stream">
+        <!-- The single live camera image is moved into this panel when selected. -->
         <div class="cam-stopped-msg" id="camStoppedMsgFull">CAMERA FEED STOPPED</div>
       </div>
       <div class="btn-row">
@@ -406,6 +406,7 @@ var API_BASE = window.API_BASE;
     document.getElementById('tab-' + id).classList.add('active');
     btn.classList.add('active');
     document.getElementById('pageTitle').textContent = titles[id];
+    syncCameraView();
     if (id === 'alerts') loadAlerts();
   }
 
@@ -413,9 +414,25 @@ var API_BASE = window.API_BASE;
     document.getElementById('clock').textContent = new Date().toLocaleTimeString() + ' IST';
   }, 1000);
 
+  function syncCameraView() {
+    const img = document.getElementById('camImg');
+    const overviewStage = document.querySelector('#tab-overview .cam-stage');
+    const fullStage = document.querySelector('#tab-camera .cam-stage');
+    const stoppedMsg = document.getElementById('camStoppedMsg');
+
+    if (!img || !overviewStage || !fullStage) return;
+
+    const fullActive = document.getElementById('tab-camera').classList.contains('active');
+
+    if (fullActive) {
+      fullStage.insertBefore(img, fullStage.firstChild);
+    } else {
+      overviewStage.insertBefore(img, stoppedMsg);
+    }
+  }
+
   async function controlCamera(start) {
-    const img1 = document.getElementById('camImg');
-    const img2 = document.getElementById('camImgFull');
+    const img = document.getElementById('camImg');
     const msg1 = document.getElementById('camStoppedMsg');
     const msg2 = document.getElementById('camStoppedMsgFull');
     const tag = document.getElementById('camStateTag');
@@ -431,22 +448,17 @@ var API_BASE = window.API_BASE;
     }
 
     if (start) {
-      const url = (window.API_BASE || '') + '/api/stream?t=' + Date.now();
-      img1.crossOrigin = 'anonymous';
-      img2.crossOrigin = 'anonymous';
-      img1.src = url;
-      img2.src = url;
-      img1.style.display = 'block';
-      img2.style.display = 'block';
+      syncCameraView();
+      img.crossOrigin = 'anonymous';
+      img.src = (window.API_BASE || '') + '/api/stream?t=' + Date.now();
+      img.style.display = 'block';
       msg1.style.display = 'none';
       msg2.style.display = 'none';
       tag.textContent = '● CONNECTING';
       tag.style.color = 'var(--warn)';
     } else {
-      img1.src = '';
-      img2.src = '';
-      img1.style.display = 'none';
-      img2.style.display = 'none';
+      img.removeAttribute('src');
+      img.style.display = 'none';
       msg1.style.display = 'block';
       msg2.style.display = 'block';
       tag.textContent = '■ STOPPED';
