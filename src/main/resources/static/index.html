@@ -156,6 +156,54 @@ function attachCameraToActiveTab(tab) {
   $('cameraOverlay').style.display = tab === 'camera' ? 'none' : 'block';
   $('cameraOverlayFull').style.display = tab === 'camera' ? 'block' : 'none';
 }
+let monitoringSessionActive = false;
+
+async function sendMonitoringHeartbeat() {
+  if (!monitoringSessionActive) return;
+
+  try {
+    const response = await fetch('/api/monitoring/session', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({running: true})
+    });
+
+    if (!response.ok) {
+      console.error('Monitoring heartbeat failed:', response.status);
+    }
+  } catch (error) {
+    console.error('Monitoring heartbeat unavailable:', error);
+  }
+}
+
+async function startMonitoringSession() {
+  try {
+    const response = await fetch('/api/monitoring/session', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({running: true})
+    });
+
+    if (!response.ok) throw new Error('Session start failed');
+
+    monitoringSessionActive = true;
+    cameraRunning = true;
+    startCameraImage();
+  } catch (error) {
+    monitoringSessionActive = false;
+    console.error('Could not start monitoring:', error);
+  }
+}
+
+window.addEventListener('pagehide', () => {
+  monitoringSessionActive = false;
+  const data = new Blob(
+    [JSON.stringify({running: false})],
+    {type: 'application/json'}
+  );
+  navigator.sendBeacon('/api/monitoring/session', data);
+});
+
 function startCameraImage() {
   cameraRunning = true;
   attachCameraToActiveTab(document.querySelector('.view.active')?.id === 'tab-camera' ? 'camera' : 'overview');
@@ -174,6 +222,7 @@ async function controlCamera(start) {
     });
     if (!response.ok) throw new Error('Camera control request failed ('+response.status+')');
     cameraRunning = start;
+    monitoringSessionActive = start;
     if (start) { startCameraImage(); }
     else {
       cameraFeed.removeAttribute('src'); cameraStarted = false;
@@ -348,8 +397,12 @@ $('saveProfile').addEventListener('click',async()=>{
 });
 function updateClock(){ $('clock').textContent=new Date().toLocaleTimeString()+' IST'; }
 updateClock(); setInterval(updateClock,1000);
-loadInitialSettings(); pollSensors(); refreshCameraState();
-setInterval(pollSensors,1000); setInterval(refreshCameraState,5000);
+loadInitialSettings();
+pollSensors();
+startMonitoringSession();
+setInterval(pollSensors,1000);
+setInterval(refreshCameraState,5000);
+setInterval(sendMonitoringHeartbeat,3000);
 attachCameraToActiveTab('overview');
 </script>
 </body>
