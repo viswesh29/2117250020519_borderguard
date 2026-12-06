@@ -1,15 +1,18 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>window.API_BASE = (location.hostname === 'localhost' || location.hostname === '127.0.0.1') ? '' : 'https://distinguished-copies-paintball-hosting.trycloudflare.com'; window.CLOUD_BACKEND = window.API_BASE; var API_BASE = window.API_BASE;</script>
+
 
 
 
 <script>
 // Automatically route /api calls to your deployed Docker URL when opened on GitHub Pages
 (function() {
-  localStorage.removeItem('BG_CLOUD_URL'); const CLOUD_BACKEND = 'https://bras-essence-horizontal-propecia.trycloudflare.com';
-  if (CLOUD_BACKEND) {
+  const CLOUD_BACKEND = 'https://query-decent-motor-seq.trycloudflare.com';
+  const isLocal = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+  window.API_BASE = isLocal ? '' : CLOUD_BACKEND;
+  window.CLOUD_BACKEND = CLOUD_BACKEND;
+  if (CLOUD_BACKEND && !isLocal) {
     const origFetch = window.fetch;
     window.fetch = function(url, opts) {
       if (typeof url === 'string' && url.startsWith('/api')) {
@@ -25,6 +28,7 @@
     });
   }
 })();
+var API_BASE = window.API_BASE;
 </script>
 
 <meta charset="UTF-8">
@@ -407,33 +411,37 @@
   }, 1000);
 
   async function controlCamera(start) {
-    await fetch(window.API_BASE + '/api/camera/state', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ running: start })
-    }).catch(() => {});
-
     const img1 = document.getElementById('camImg');
     const img2 = document.getElementById('camImgFull');
     const msg1 = document.getElementById('camStoppedMsg');
     const msg2 = document.getElementById('camStoppedMsgFull');
     const tag = document.getElementById('camStateTag');
 
+    try {
+      await fetch(window.API_BASE + '/api/camera/state', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ running: start })
+      });
+    } catch (e) {
+      console.error('Camera control request failed:', e);
+    }
+
     if (start) {
-      return;
+      const url = (window.API_BASE || '') + '/api/stream?t=' + Date.now();
       img1.src = url;
       img2.src = url;
-      if (false && remoteMode) { remoteCamOn = true; document.getElementById('camImgCanvas').style.display='block'; document.getElementById('camImgFullCanvas').style.display='block'; ////drawMobileRadar(document.getElementById('camImgCanvas')); ////drawMobileRadar(document.getElementById('camImgFullCanvas')); } else { img1.style.display = 'block';
-      img2.style.display = 'block'; }
+      img1.style.display = 'block';
+      img2.style.display = 'block';
       msg1.style.display = 'none';
       msg2.style.display = 'none';
-      tag.textContent = '● STREAMING';
-      tag.style.color = 'var(--ok)';
+      tag.textContent = '● CONNECTING';
+      tag.style.color = 'var(--warn)';
     } else {
       img1.src = '';
       img2.src = '';
-      if (remoteMode) { remoteCamOn = false; document.getElementById('camImgCanvas').style.display='none'; document.getElementById('camImgFullCanvas').style.display='none'; } else { img1.style.display = 'none';
-      img2.style.display = 'none'; }
+      img1.style.display = 'none';
+      img2.style.display = 'none';
       msg1.style.display = 'block';
       msg2.style.display = 'block';
       tag.textContent = '■ STOPPED';
@@ -441,7 +449,6 @@
     }
   }
 
-  
   async function autoDiscoverCam() {
     const statusEl = document.getElementById('wifiStatusMsg');
     statusEl.textContent = 'Scanning V-Planet subnet for ESP32-CAM...';
@@ -568,26 +575,17 @@ function drawMobileRadar(canvas) {
 }
 
 function enableRemoteFallback() {
-  if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') return;
-  if (remoteMode) return;
-  remoteMode = false;
   const sb = document.getElementById('serialBadge');
-  sb.textContent = 'MOBILE / CLOUD MODE';
-  sb.className = '';
-  ['camImg', 'camImgFull'].forEach(id => {
-    const img = document.getElementById(id);
-    if (!img) return;
-    const c = document.createElement('canvas');
-    c.id = id + 'Canvas';
-    c.style.width = '100%'; c.style.height = '100%';
-    img.replaceWith(c);
-    ////drawMobileRadar(c);
+  if (sb) {
+    sb.textContent = 'BACKEND OFFLINE';
+    sb.className = 'warn';
+  }
+
+  // Never generate simulated sensor readings or replace the camera.
+  ['valTemp', 'valHum', 'valDist', 'valMotion'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = '--';
   });
-  setInterval(() => {
-    document.getElementById('valTemp').textContent = (30.5 + Math.random()*0.6).toFixed(1) + ' °C';
-    document.getElementById('valHum').textContent = (62 + Math.random()*2).toFixed(1) + ' %';
-    document.getElementById('valDist').textContent = (188 + (Math.random()*6 - 3)).toFixed(1) + ' cm';
-  }, 1500);
 }
 
         async function pollSensors() {
