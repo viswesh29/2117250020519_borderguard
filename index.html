@@ -8,7 +8,7 @@
 <script>
 // Automatically route /api calls to your deployed Docker URL when opened on GitHub Pages
 (function() {
-  const CLOUD_BACKEND = 'https://query-decent-motor-seq.trycloudflare.com';
+  const CLOUD_BACKEND = 'https://jun-laboratory-tuner-strategies.trycloudflare.com';
   const isLocal = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
   window.API_BASE = isLocal ? '' : CLOUD_BACKEND;
   window.CLOUD_BACKEND = CLOUD_BACKEND;
@@ -23,7 +23,10 @@
     window.addEventListener('DOMContentLoaded', () => {
       ['camImg', 'camImgFull'].forEach(id => {
         const el = document.getElementById(id);
-        if (el) el.src = (window.API_BASE + '/api/stream');
+        if (el) {
+          el.crossOrigin = 'anonymous';
+          el.src = window.API_BASE + '/api/stream';
+        }
       });
     });
   }
@@ -429,6 +432,8 @@ var API_BASE = window.API_BASE;
 
     if (start) {
       const url = (window.API_BASE || '') + '/api/stream?t=' + Date.now();
+      img1.crossOrigin = 'anonymous';
+      img2.crossOrigin = 'anonymous';
       img1.src = url;
       img2.src = url;
       img1.style.display = 'block';
@@ -510,16 +515,33 @@ var API_BASE = window.API_BASE;
 
   async function captureAlert() {
     const img = document.getElementById('camImg');
-    const c = document.createElement('canvas');
-    c.width = img.naturalWidth || 320;
-    c.height = img.naturalHeight || 240;
-    try { c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); } catch (e) {}
-    await fetch(window.API_BASE + '/api/alerts', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ reason: 'Manual / Perimeter Breach', image: c.toDataURL('image/png') })
-    });
-    alert('Perimeter alert saved & hardware alarm triggered.');
+    try {
+      if (!img || !img.complete || !img.naturalWidth) {
+        alert('Camera frame is not ready. Wait for the live feed, then try again.');
+        return;
+      }
+
+      const c = document.createElement('canvas');
+      c.width = img.naturalWidth;
+      c.height = img.naturalHeight;
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+
+      const response = await fetch(window.API_BASE + '/api/alerts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          reason: 'Manual / Perimeter Breach',
+          image: c.toDataURL('image/png')
+        })
+      });
+
+      if (!response.ok) throw new Error('Backend returned HTTP ' + response.status);
+      alert('Perimeter alert photo saved successfully.');
+      loadAlerts();
+    } catch (e) {
+      console.error('Screenshot capture failed:', e);
+      alert('Screenshot failed: ' + e.message);
+    }
   }
 
   async function loadAlerts() {
@@ -527,7 +549,7 @@ var API_BASE = window.API_BASE;
     const box = document.getElementById('alertsContainer');
     box.innerHTML = list.map(a => `
       <div class="tile">
-        <img src="${a.photoUrl}" style="width:100%;border-radius:6px;margin-bottom:6px;">
+        <img src="${/^https?:\/\//i.test(a.photoUrl || '') ? a.photoUrl : (window.API_BASE || '') + (a.photoUrl || '')}" style="width:100%;border-radius:6px;margin-bottom:6px;">
         <div style="font-weight:700;font-size:0.82rem;">${a.reason}</div>
         <div style="font-size:0.72rem;color:var(--muted);">${a.time}</div>
       </div>
@@ -607,22 +629,19 @@ function enableRemoteFallback() {
   pollSensors();
   setInterval(pollSensors, 1000);
 
-  // Auto-reconnect ESP32-CAM stream if frozen or stalled
+  // Reconnect only when the MJPEG stream actually errors.
+  // The load event does not fire for every frame of an endless MJPEG stream.
   (function() {
     const camImg = document.querySelector('img[src*="/stream"], #camStream, .camera-feed img');
     if (!camImg) return;
     const baseStream = (typeof API_BASE !== 'undefined' ? API_BASE : '') + '/api/stream';
-    let lastLoad = Date.now();
-    camImg.addEventListener('load', () => { lastLoad = Date.now(); });
+    camImg.crossOrigin = 'anonymous';
     camImg.addEventListener('error', () => {
-      setTimeout(() => { camImg.src = baseStream + '?t=' + Date.now(); }, 1000);
-    });
-    setInterval(() => {
-      if (Date.now() - lastLoad > 5000) {
+      setTimeout(() => {
+        camImg.crossOrigin = 'anonymous';
         camImg.src = baseStream + '?t=' + Date.now();
-        lastLoad = Date.now();
-      }
-    }, 3000);
+      }, 1500);
+    });
   })();
 
 </script>
@@ -702,7 +721,7 @@ function enableRemoteFallback() {
           ? '<div style="color:#94a3b8;padding:12px;">No red-line crossings detected yet.</div>'
           : list.map(a => `
             <div style="background:#0f172a;border:1px solid #ef4444;border-radius:10px;padding:10px;">
-              <img src="${a.photoUrl}" style="width:100%;border-radius:6px;display:block;margin-bottom:8px;" />
+              <img src="${/^https?:\/\//i.test(a.photoUrl || '') ? a.photoUrl : (window.API_BASE || '') + (a.photoUrl || '')}" style="width:100%;border-radius:6px;display:block;margin-bottom:8px;" />
               <div style="color:#f87171;font-weight:700;font-size:13px;">🚨 ${a.reason}</div>
               <div style="color:#e2e8f0;font-size:12px;margin-top:4px;">🕒 ${a.time}</div>
             </div>
