@@ -717,30 +717,6 @@ function enableRemoteFallback() {
 </script>
 
 
-<script>
-(function() {
-  const TUNNEL = "PASTE_NEW_TRYCLOUDFLARE_URL_HERE";
-  if (!false && !window.location.hostname.includes("trycloudflare.com")) return;
-  let busy = false;
-  setInterval(() => {
-    if (busy) return;
-    const imgs = [document.getElementById("camImg"), document.getElementById("camImgFull")].filter(Boolean);
-    if (!imgs.length) return;
-    busy = true;
-    const probe = new Image();
-    probe.crossOrigin = "anonymous";
-    probe.onload = () => {
-      imgs.forEach(im => { im.src = probe.src; im.style.display = "block"; });
-      ["camStoppedMsg", "camStoppedMsgFull"].forEach(id => {
-        const el = document.getElementById(id);
-        if (el) el.style.display = "none";
-      });
-      busy = false;
-    };
-    probe.onerror = () => { busy = false; };
-    probe.src = TUNNEL + "/api/snapshot?t=" + Date.now();
-  }, 140);
-})();
-</script>
+
 </body>
 </html>
