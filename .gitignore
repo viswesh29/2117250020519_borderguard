@@ -5,3 +5,11 @@ alerts_photos/
 .settings/
 *.jar
 *.log
+
+# Local credentials and temporary files
+secrets.h
+*.backup*
+*.before-*
+*.duplicate-backup*
+*.pid
+*.pre-*

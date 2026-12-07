@@ -26,7 +26,14 @@ public class DashboardController {
     private final SerialService serialService;
     private final List alerts = new CopyOnWriteArrayList();
     private final Object frameLock = new Object();
-    private volatile boolean cameraRunning = true;
+    private volatile boolean cameraRunning = false;
+    private volatile long lastDashboardHeartbeat = 0L;
+    private final ScheduledExecutorService sessionWatchdog =
+        Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "BORDERGUARD-Session-Watchdog");
+            t.setDaemon(true);
+            return t;
+        });
     private volatile byte[] latestJpeg = null;
     private volatile long frameSeq = 0;
     private volatile long lastAlertTimestamp = 0;
@@ -35,6 +42,21 @@ public class DashboardController {
     private volatile Thread readerThread = null;
     private int[] prevFullGray = null;
     private int prevPrevDim = 0;
+
+    // Motion-based red-line crossing state
+    private int previousMotionSide = 0;
+    private int crossingCandidateSide = 0;
+    private int crossingCandidateFrames = 0;
+    private long lastMotionDetectedAt = 0L;
+
+    private synchronized void resetMotionTracking() {
+        prevFullGray = null;
+        prevPrevDim = 0;
+        previousMotionSide = 0;
+        crossingCandidateSide = 0;
+        crossingCandidateFrames = 0;
+        lastMotionDetectedAt = 0L;
+    }
 
     private final Map settings = new ConcurrentHashMap();
     private final Map profile = new ConcurrentHashMap();
@@ -53,7 +75,40 @@ public class DashboardController {
         profile.put("place", "Border Sector Outpost");
         profile.put("borderNumber", "BG-01");
         profile.put("role", "Perimeter Monitoring Operator");
-        startCameraWorker();
+        sessionWatchdog.scheduleAtFixedRate(() -> {
+            if (cameraRunning && lastDashboardHeartbeat > 0 &&
+                System.currentTimeMillis() - lastDashboardHeartbeat > 8000) {
+                stopMonitoring();
+            }
+        }, 2, 2, TimeUnit.SECONDS);
+    }
+
+    private synchronized void stopMonitoring() {
+        cameraRunning = false;
+        lastDashboardHeartbeat = 0L;
+        resetMotionTracking();
+        latestJpeg = null;
+        synchronized (frameLock) {
+            frameSeq++;
+            frameLock.notifyAll();
+        }
+        serialService.stopHardwareAlarm();
+        cameraStatus = "Monitoring stopped";
+    }
+
+    @PostMapping("/monitoring/session")
+    public Map monitoringSession(@RequestBody Map body) {
+        boolean active = Boolean.TRUE.equals(body.get("running"));
+
+        if (active) {
+            lastDashboardHeartbeat = System.currentTimeMillis();
+            cameraRunning = true;
+            startCameraWorker();
+        } else {
+            stopMonitoring();
+        }
+
+        return Map.of("running", cameraRunning, "status", cameraStatus);
     }
 
     private BufferedImage decodeRgb565(byte[] raw, int width, int height) {
@@ -87,67 +142,150 @@ public class DashboardController {
         return baos.toByteArray();
     }
 
-    private void checkRedLineCrossing(BufferedImage img) {
+    private synchronized void checkRedLineCrossing(BufferedImage img) {
+        if (!cameraRunning || img == null) return;
+
         int w = img.getWidth();
         int h = img.getHeight();
-        int posPct = Integer.parseInt(String.valueOf(settings.getOrDefault("linePos", 50)));
-        String orient = String.valueOf(settings.getOrDefault("orientation", "vertical"));
-        int sens = Integer.parseInt(String.valueOf(settings.getOrDefault("sensitivity", 45)));
+        if (w < 20 || h < 20) return;
+
+        int posPct = Integer.parseInt(
+            String.valueOf(settings.getOrDefault("linePos", 50)));
+        String orient = String.valueOf(
+            settings.getOrDefault("orientation", "vertical"));
+        int sens = Integer.parseInt(
+            String.valueOf(settings.getOrDefault("sensitivity", 45)));
+
+        posPct = Math.max(5, Math.min(95, posPct));
 
         int[] rgb = img.getRGB(0, 0, w, h, null, 0, w);
         int[] gray = new int[rgb.length];
+
         for (int i = 0; i < rgb.length; i++) {
             int p = rgb[i];
-            gray[i] = (((p >> 16) & 0xFF) + ((p >> 8) & 0xFF) + (p & 0xFF)) / 3;
+            gray[i] = (((p >> 16) & 0xFF)
+                     + ((p >> 8) & 0xFF)
+                     + (p & 0xFF)) / 3;
         }
 
         int dim = w * 10000 + h;
+
         if (prevFullGray != null && prevPrevDim == dim) {
-            int thresh = Math.max(12, 58 - sens);
-            int minX = w, minY = h, maxX = 0, maxY = 0, movedCount = 0;
+            int threshold = Math.max(18, 65 - sens);
+            int minX = w, minY = h, maxX = 0, maxY = 0;
+            long sumX = 0, sumY = 0;
+            int movedCount = 0;
+            int sampleCount = 0;
+
             for (int y = 0; y < h; y += 2) {
                 int row = y * w;
+
                 for (int x = 0; x < w; x += 2) {
-                    if (Math.abs(gray[row + x] - prevFullGray[row + x]) > thresh) {
+                    sampleCount++;
+
+                    if (Math.abs(gray[row + x] - prevFullGray[row + x])
+                            > threshold) {
                         movedCount++;
-                        if (x < minX) minX = x;
-                        if (x > maxX) maxX = x;
-                        if (y < minY) minY = y;
-                        if (y > maxY) maxY = y;
+                        sumX += x;
+                        sumY += y;
+
+                        minX = Math.min(minX, x);
+                        maxX = Math.max(maxX, x);
+                        minY = Math.min(minY, y);
+                        maxY = Math.max(maxY, y);
                     }
                 }
             }
 
-            if (movedCount > Math.max(10, (w * h) / 650)) {
-                boolean crossed;
-                if ("horizontal".equalsIgnoreCase(orient)) {
-                    int lineY = (posPct * h) / 100;
-                    crossed = (minY <= lineY + 18 && maxY >= lineY - 18);
-                } else {
-                    int lineX = (posPct * w) / 100;
-                    crossed = (minX <= lineX + 18 && maxX >= lineX - 18);
-                }
+            long now = System.currentTimeMillis();
 
-                long now = System.currentTimeMillis();
-                if (crossed && (now - lastAlertTimestamp) > 2500) {
-                    lastAlertTimestamp = now;
-                    saveIntrusionAlertFromFrame(img, posPct, orient);
+            // Forget old tracking after a period without valid movement.
+            if (now - lastMotionDetectedAt > 1800) {
+                previousMotionSide = 0;
+                crossingCandidateSide = 0;
+                crossingCandidateFrames = 0;
+            }
+
+            int minimumMotion = Math.max(8, sampleCount / 500);
+            double motionRatio = sampleCount == 0
+                ? 1.0 : movedCount / (double) sampleCount;
+
+            boolean validMotion =
+                movedCount >= minimumMotion
+                && motionRatio <= 0.22
+                && (maxX - minX) < w * 0.75
+                && (maxY - minY) < h * 0.75;
+
+            if (validMotion) {
+                lastMotionDetectedAt = now;
+
+                int centerX = (int) (sumX / movedCount);
+                int centerY = (int) (sumY / movedCount);
+
+                boolean horizontal = "horizontal".equalsIgnoreCase(orient);
+                int position = horizontal ? centerY : centerX;
+                int line = (posPct * (horizontal ? h : w)) / 100;
+                int margin = Math.max(3, (horizontal ? h : w) / 25);
+
+                int currentSide = position < line - margin ? -1
+                    : position > line + margin ? 1 : 0;
+
+                if (currentSide == 0) {
+                    crossingCandidateSide = 0;
+                    crossingCandidateFrames = 0;
+                } else if (previousMotionSide == 0) {
+                    previousMotionSide = currentSide;
+                    crossingCandidateSide = 0;
+                    crossingCandidateFrames = 0;
+                } else if (currentSide != previousMotionSide) {
+                    if (crossingCandidateSide == currentSide) {
+                        crossingCandidateFrames++;
+                    } else {
+                        crossingCandidateSide = currentSide;
+                        crossingCandidateFrames = 1;
+                    }
+
+                    // Require confirmation in consecutive processed frames.
+                    if (crossingCandidateFrames >= 2) {
+                        if (now - lastAlertTimestamp > 10000) {
+                            saveIntrusionAlertFromFrame(img, posPct, orient);
+                            lastAlertTimestamp = now;
+                        }
+
+                        previousMotionSide = currentSide;
+                        crossingCandidateSide = 0;
+                        crossingCandidateFrames = 0;
+                    }
+                } else {
+                    crossingCandidateSide = 0;
+                    crossingCandidateFrames = 0;
                 }
             }
+        } else {
+            previousMotionSide = 0;
+            crossingCandidateSide = 0;
+            crossingCandidateFrames = 0;
         }
+
         prevFullGray = gray;
         prevPrevDim = dim;
     }
-private void saveIntrusionAlertFromFrame(BufferedImage src, int posPct, String orient) {
+
+    private void saveIntrusionAlertFromFrame(BufferedImage src, int posPct, String orient) {
         try {
-            int w = Math.max(320, src.getWidth());
-            int h = Math.max(240, src.getHeight());
-            BufferedImage annotated = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+            // Preserve the actual camera resolution; do not enlarge the source.
+            int w = src.getWidth();
+            int h = src.getHeight();
+
+            BufferedImage annotated = new BufferedImage(
+                w, h, BufferedImage.TYPE_INT_RGB);
+
             Graphics2D g = annotated.createGraphics();
-            g.drawImage(src, 0, 0, w, h, null);
+            g.drawImage(src, 0, 0, null);
 
             g.setColor(new Color(255, 46, 76));
-            g.setStroke(new BasicStroke(3f));
+            g.setStroke(new BasicStroke(2f));
+
             if ("horizontal".equalsIgnoreCase(orient)) {
                 int y = (posPct * h) / 100;
                 g.drawLine(0, y, w, y);
@@ -156,16 +294,26 @@ private void saveIntrusionAlertFromFrame(BufferedImage src, int posPct, String o
                 g.drawLine(x, 0, x, h);
             }
 
-            String timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
-            g.setColor(new Color(0, 0, 0, 185));
-            g.fillRect(0, h - 24, w, 24);
+            String timestamp = LocalDateTime.now().format(
+                DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+
+            g.setColor(new Color(0, 0, 0, 190));
+            g.fillRect(0, Math.max(0, h - 17), w, 17);
             g.setColor(Color.WHITE);
-            g.setFont(new Font("Monospaced", Font.BOLD, 12));
-            g.drawString("RED LINE CROSSED | " + timestamp, 8, h - 8);
+            g.setFont(new Font("SansSerif", Font.BOLD, 9));
+            g.drawString("LINE CROSSING | " + timestamp, 3, h - 5);
             g.dispose();
 
+            Files.createDirectories(Paths.get("alerts_photos"));
+
             String fileName = "alert_" + System.currentTimeMillis() + ".png";
-            ImageIO.write(annotated, "png", Paths.get("alerts_photos", fileName).toFile());
+            boolean written = ImageIO.write(
+                annotated, "png",
+                Paths.get("alerts_photos", fileName).toFile());
+
+            if (!written) {
+                throw new IOException("PNG writer unavailable");
+            }
 
             Map record = new LinkedHashMap();
             record.put("time", timestamp);
@@ -174,21 +322,36 @@ private void saveIntrusionAlertFromFrame(BufferedImage src, int posPct, String o
             alerts.add(0, record);
 
             serialService.triggerHardwareAlarm();
-        } catch (Exception ignored) {}
+
+        } catch (Exception e) {
+            System.err.println("Could not save intrusion photo: " + e.getMessage());
+        }
     }
 
+
+
     private void publishFrame(byte[] jpg, String status) {
+        publishFrame(jpg, status, null);
+    }
+
+    // Reuse the already-decoded RGB565 image for vision processing.
+    private void publishFrame(byte[] jpg, String status, BufferedImage decodedImage) {
         synchronized (frameLock) {
             latestJpeg = jpg;
             frameSeq++;
             frameLock.notifyAll();
         }
+
         cameraStatus = status;
         long now = System.currentTimeMillis();
+
         if (now - lastVisionCheck > 120) {
             lastVisionCheck = now;
             try {
-                BufferedImage img = ImageIO.read(new ByteArrayInputStream(jpg));
+                BufferedImage img = decodedImage != null
+                    ? decodedImage
+                    : ImageIO.read(new ByteArrayInputStream(jpg));
+
                 if (img != null) checkRedLineCrossing(img);
             } catch (Exception ignored) {}
         }
@@ -216,36 +379,21 @@ private void saveIntrusionAlertFromFrame(BufferedImage src, int posPct, String o
 
     private List<String> resolveCandidateIps() {
         LinkedHashSet<String> ips = new LinkedHashSet<>();
+
         String serialIp = serialService.getDetectedCameraIp();
         if (serialIp != null && !serialIp.isBlank()) {
-            settings.put("cameraIp", serialIp);
-            ips.add(serialIp);
+            settings.put("cameraIp", serialIp.trim());
+            ips.add(serialIp.trim());
         }
-        ips.add(String.valueOf(settings.get("cameraIp")).trim());
+
+        String configuredIp = String.valueOf(settings.getOrDefault("cameraIp", "")).trim();
+        if (!configuredIp.isBlank() && !"null".equalsIgnoreCase(configuredIp)) {
+            ips.add(configuredIp);
+        }
+
+        // Fallback for direct ESP32 access-point mode.
         ips.add("192.168.4.1");
 
-        String prefix = getLocalSubnetPrefix();
-        ExecutorService pool = Executors.newFixedThreadPool(48);
-        List<Future<String>> futures = new ArrayList<>();
-        for (int i = 1; i <= 254; i++) {
-            final String candidate = prefix + i;
-            futures.add(pool.submit(() -> {
-                for (int port : new int[]{80, 81}) {
-                    try (Socket s = new Socket()) {
-                        s.connect(new InetSocketAddress(candidate, port), 220);
-                        return candidate;
-                    } catch (Exception ignored) {}
-                }
-                return null;
-            }));
-        }
-        pool.shutdown();
-        for (Future<String> f : futures) {
-            try {
-                String found = f.get(400, TimeUnit.MILLISECONDS);
-                if (found != null) ips.add(found);
-            } catch (Exception ignored) {}
-        }
         return new ArrayList<>(ips);
     }
 
@@ -262,11 +410,9 @@ private void saveIntrusionAlertFromFrame(BufferedImage src, int posPct, String o
 
                 for (String ip : resolveCandidateIps()) {
                     if (!cameraRunning) break;
+                    // RHYX M21-45: use the verified continuous RGB565 endpoint directly.
                     String[] candidates = {
-                        "http://" + ip + ":81/stream",
-                        "http://" + ip + "/stream",
-                        "http://" + ip + "/mjpeg/1",
-                        "http://" + ip + "/"
+                        "http://" + ip + "/stream"
                     };
 
                     for (String targetUrl : candidates) {
@@ -275,7 +421,7 @@ private void saveIntrusionAlertFromFrame(BufferedImage src, int posPct, String o
                         try {
                             conn = (HttpURLConnection) new URL(targetUrl).openConnection();
                             conn.setConnectTimeout(900);
-                            conn.setReadTimeout(3000);
+                            conn.setReadTimeout(10000);
                             if (conn.getResponseCode() != 200) continue;
 
                             String ctype = String.valueOf(conn.getContentType()).toLowerCase();
@@ -311,7 +457,7 @@ private void saveIntrusionAlertFromFrame(BufferedImage src, int posPct, String o
                                     while (cameraRunning) {
                                         din.readFully(frameBuf);
                                         BufferedImage img = decodeRgb565(frameBuf, W, H);
-                                        publishFrame(encodeFastJpeg(img, 0.78f), "LIVE RGB (" + targetUrl + ")");
+                                        publishFrame(encodeFastJpeg(img, 0.60f), "LIVE RGB (" + targetUrl + ")", img);
                                     }
                                 }
                             }
@@ -375,8 +521,13 @@ private void saveIntrusionAlertFromFrame(BufferedImage src, int posPct, String o
 
     @PostMapping("/camera/state")
     public Map setCameraState(@RequestBody Map body) {
-        cameraRunning = Boolean.TRUE.equals(body.get("running"));
-        if (cameraRunning) startCameraWorker();
+        if (Boolean.TRUE.equals(body.get("running"))) {
+            lastDashboardHeartbeat = System.currentTimeMillis();
+            cameraRunning = true;
+            startCameraWorker();
+        } else {
+            stopMonitoring();
+        }
         return Map.of("running", cameraRunning, "status", cameraStatus);
     }
 
@@ -408,10 +559,8 @@ private void saveIntrusionAlertFromFrame(BufferedImage src, int posPct, String o
         if (!pass.isEmpty()) settings.put("wifiPassword", pass);
         if (!ip.isEmpty()) settings.put("cameraIp", ip);
         latestJpeg = null;
-        prevFullGray = null;
-        cameraRunning = true;
-        startCameraWorker();
-        return Map.of("ok", true, "cameraIp", settings.get("cameraIp"), "wifiSsid", settings.get("wifiSsid"), "message", "Connected to " + ip);
+        resetMotionTracking();
+        return Map.of("ok", true, "cameraIp", settings.get("cameraIp"), "wifiSsid", settings.get("wifiSsid"), "message", "Camera settings saved for " + ip);
     }
 
     @GetMapping("/stream")
@@ -474,7 +623,7 @@ private void saveIntrusionAlertFromFrame(BufferedImage src, int posPct, String o
     @PostMapping("/settings")
     public Map updateSettings(@RequestBody Map newSettings) {
         settings.putAll(newSettings);
-        prevFullGray = null;
+        resetMotionTracking();
         return settings;
     }
 

@@ -363,15 +363,41 @@ $('discoverCamera').addEventListener('click',async()=>{
   } catch(e) { setMessage('wifiStatusMsg','Camera discovery request failed.',true); }
 });
 async function captureAlert() {
-  if(!cameraFeed.isConnected || !cameraFeed.naturalWidth) { alert('Camera frame is not available yet.'); return; }
-  const canvas=document.createElement('canvas');
-  canvas.width=cameraFeed.naturalWidth; canvas.height=cameraFeed.naturalHeight;
+  if (!cameraFeed.naturalWidth || !cameraFeed.naturalHeight) {
+    alert('Camera frame is not available yet. Wait for the live feed.');
+    return;
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = cameraFeed.naturalWidth;
+  canvas.height = cameraFeed.naturalHeight;
+
   try {
-    canvas.getContext('2d').drawImage(cameraFeed,0,0);
-    const response=await api('/api/alerts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({reason:'Manual perimeter alert',image:canvas.toDataURL('image/png')})});
-    if(!response.ok) throw new Error('HTTP '+response.status);
-    alert('Alert image submitted to the backend.');
-  } catch(e) { alert('Could not capture the alert. Check that the camera stream is available.'); }
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('Canvas is unavailable');
+
+    context.drawImage(cameraFeed, 0, 0, canvas.width, canvas.height);
+
+    const image = canvas.toDataURL('image/png');
+    const response = await api('/api/alerts', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        reason: 'Manual perimeter alert',
+        image: image
+      })
+    });
+
+    if (!response.ok) {
+      throw new Error('Backend returned HTTP ' + response.status);
+    }
+
+    await loadAlerts();
+    alert('Alert image saved successfully.');
+  } catch (error) {
+    console.error('Alert capture failed:', error);
+    alert('Alert capture failed: ' + (error.message || 'Unknown error'));
+  }
 }
 async function loadAlerts() {
   try {
