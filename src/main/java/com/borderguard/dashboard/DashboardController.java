@@ -412,7 +412,7 @@ public class DashboardController {
                     if (!cameraRunning) break;
                     // RHYX M21-45: use the verified continuous RGB565 endpoint directly.
                     String[] candidates = {
-                        "http://" + ip + "/stream"
+                        "http://" + ip + ":81/stream"
                     };
 
                     for (String targetUrl : candidates) {
