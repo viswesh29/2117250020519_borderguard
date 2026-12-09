@@ -16,6 +16,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.List;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicReference;
 
 @RestController
 @RequestMapping("/api")
@@ -40,21 +41,57 @@ public class DashboardController {
     private volatile long lastVisionCheck = 0;
     private volatile String cameraStatus = "Scanning for ESP32-CAM...";
     private volatile Thread readerThread = null;
+
+    // Latest-frame-only vision pipeline: stale frames are replaced, not queued.
+    private static final class VisionFrame {
+        final byte[] jpeg;
+        final BufferedImage decoded;
+
+        VisionFrame(byte[] jpeg, BufferedImage decoded) {
+            this.jpeg = jpeg;
+            this.decoded = decoded;
+        }
+    }
+
+    private final AtomicReference<VisionFrame> pendingVisionFrame =
+        new AtomicReference<>();
+
+    private final ExecutorService visionExecutor =
+        Executors.newSingleThreadExecutor(r -> {
+            Thread t = new Thread(r, "BORDERGUARD-Vision-Worker");
+            t.setDaemon(true);
+            return t;
+        });
+
+    private final ExecutorService alertPhotoWriter =
+        Executors.newSingleThreadExecutor(r -> {
+            Thread t = new Thread(r, "BORDERGUARD-Photo-Writer");
+            t.setDaemon(true);
+            return t;
+        });
     private int[] prevFullGray = null;
     private int prevPrevDim = 0;
 
-    // Motion-based red-line crossing state
-    private int previousMotionSide = 0;
-    private int crossingCandidateSide = 0;
-    private int crossingCandidateFrames = 0;
+    // Localized red-line motion detection state
+    private boolean lineZoneArmed = true;
+    private long lastLineMotionAt = 0L;
     private long lastMotionDetectedAt = 0L;
+    private long lastVisionDiagnosticAt = 0L;
+    private boolean redLineAlarmActive = false;
 
     private synchronized void resetMotionTracking() {
+        if (redLineAlarmActive) {
+            serialService.stopHardwareAlarm();
+            redLineAlarmActive = false;
+            System.out.println(
+                "[BORDERGUARD ALARM] Tracking reset. Alarm OFF."
+            );
+        }
+
         prevFullGray = null;
         prevPrevDim = 0;
-        previousMotionSide = 0;
-        crossingCandidateSide = 0;
-        crossingCandidateFrames = 0;
+        lineZoneArmed = true;
+        lastLineMotionAt = 0L;
         lastMotionDetectedAt = 0L;
     }
 
@@ -81,11 +118,49 @@ public class DashboardController {
                 stopMonitoring();
             }
         }, 2, 2, TimeUnit.SECONDS);
+
+        startVisionWorker();
+    }
+
+    private void startVisionWorker() {
+        visionExecutor.submit(() -> {
+            while (!Thread.currentThread().isInterrupted()) {
+                VisionFrame frame = pendingVisionFrame.getAndSet(null);
+
+                if (frame == null) {
+                    try {
+                        Thread.sleep(5);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
+                    continue;
+                }
+
+                if (!cameraRunning) continue;
+
+                try {
+                    BufferedImage img = frame.decoded != null
+                        ? frame.decoded
+                        : ImageIO.read(new ByteArrayInputStream(frame.jpeg));
+
+                    if (img != null && cameraRunning) {
+                        checkRedLineCrossing(img);
+                    }
+                } catch (Exception e) {
+                    System.err.println(
+                        "[BORDERGUARD VISION] Frame processing error: "
+                        + e.getMessage()
+                    );
+                }
+            }
+        });
     }
 
     private synchronized void stopMonitoring() {
         cameraRunning = false;
         lastDashboardHeartbeat = 0L;
+        pendingVisionFrame.set(null);
         resetMotionTracking();
         latestJpeg = null;
         synchronized (frameLock) {
@@ -142,6 +217,7 @@ public class DashboardController {
         return baos.toByteArray();
     }
 
+
     private synchronized void checkRedLineCrossing(BufferedImage img) {
         if (!cameraRunning || img == null) return;
 
@@ -158,6 +234,12 @@ public class DashboardController {
 
         posPct = Math.max(5, Math.min(95, posPct));
 
+        boolean horizontal = "horizontal".equalsIgnoreCase(orient);
+        int axisLength = horizontal ? h : w;
+        int line = (posPct * axisLength) / 100;
+        int bandRadius = Math.max(2, axisLength / 40);
+        int threshold = Math.max(18, 65 - sens);
+
         int[] rgb = img.getRGB(0, 0, w, h, null, 0, w);
         int[] gray = new int[rgb.length];
 
@@ -171,104 +253,141 @@ public class DashboardController {
         int dim = w * 10000 + h;
 
         if (prevFullGray != null && prevPrevDim == dim) {
-            int threshold = Math.max(18, 65 - sens);
-            int minX = w, minY = h, maxX = 0, maxY = 0;
-            long sumX = 0, sumY = 0;
             int movedCount = 0;
-            int sampleCount = 0;
+            int lineMotionCount = 0;
+            int lineSampleCount = 0;
 
-            for (int y = 0; y < h; y += 2) {
+            int minX = w, minY = h, maxX = -1, maxY = -1;
+
+            // Examine every pixel, especially the narrow red-line zone.
+            for (int y = 0; y < h; y++) {
                 int row = y * w;
 
-                for (int x = 0; x < w; x += 2) {
-                    sampleCount++;
+                for (int x = 0; x < w; x++) {
+                    boolean inLineZone = Math.abs(
+                        (horizontal ? y : x) - line) <= bandRadius;
+
+                    if (inLineZone) lineSampleCount++;
 
                     if (Math.abs(gray[row + x] - prevFullGray[row + x])
                             > threshold) {
                         movedCount++;
-                        sumX += x;
-                        sumY += y;
 
                         minX = Math.min(minX, x);
                         maxX = Math.max(maxX, x);
                         minY = Math.min(minY, y);
                         maxY = Math.max(maxY, y);
+
+                        if (inLineZone) {
+                            lineMotionCount++;
+                        }
                     }
                 }
             }
 
             long now = System.currentTimeMillis();
 
-            // Forget old tracking after a period without valid movement.
-            if (now - lastMotionDetectedAt > 1800) {
-                previousMotionSide = 0;
-                crossingCandidateSide = 0;
-                crossingCandidateFrames = 0;
+            double motionRatio = movedCount / (double) rgb.length;
+            int minimumMotion = Math.max(8, rgb.length / 500);
+
+            boolean enoughMotion = movedCount >= minimumMotion;
+            boolean acceptableRatio = motionRatio <= 0.85;
+
+            // Line-zone motion also keeps the alarm timing accurate for
+            // small objects that do not produce large whole-frame motion.
+            boolean lineTouched = lineMotionCount >= 2;
+
+            if (lineTouched || (enoughMotion && acceptableRatio)) {
+                lastMotionDetectedAt = now;
             }
 
-            int minimumMotion = Math.max(8, sampleCount / 500);
-            double motionRatio = sampleCount == 0
-                ? 1.0 : movedCount / (double) sampleCount;
+            // Rearm only after movement in the line zone has stopped.
+            if (!lineTouched && !lineZoneArmed
+                    && now - lastLineMotionAt >= 800) {
+                lineZoneArmed = true;
+                System.out.println(
+                    "[BORDERGUARD VISION] Red-line zone clear. Detector rearmed."
+                );
+            }
 
-            boolean validMotion =
-                movedCount >= minimumMotion
-                && motionRatio <= 0.22
-                && (maxX - minX) < w * 0.75
-                && (maxY - minY) < h * 0.75;
+            if (lineTouched) {
+                lastLineMotionAt = now;
 
-            if (validMotion) {
-                lastMotionDetectedAt = now;
+                if (lineZoneArmed) {
+                    lineZoneArmed = false;
 
-                int centerX = (int) (sumX / movedCount);
-                int centerY = (int) (sumY / movedCount);
-
-                boolean horizontal = "horizontal".equalsIgnoreCase(orient);
-                int position = horizontal ? centerY : centerX;
-                int line = (posPct * (horizontal ? h : w)) / 100;
-                int margin = Math.max(3, (horizontal ? h : w) / 25);
-
-                int currentSide = position < line - margin ? -1
-                    : position > line + margin ? 1 : 0;
-
-                if (currentSide == 0) {
-                    crossingCandidateSide = 0;
-                    crossingCandidateFrames = 0;
-                } else if (previousMotionSide == 0) {
-                    previousMotionSide = currentSide;
-                    crossingCandidateSide = 0;
-                    crossingCandidateFrames = 0;
-                } else if (currentSide != previousMotionSide) {
-                    if (crossingCandidateSide == currentSide) {
-                        crossingCandidateFrames++;
-                    } else {
-                        crossingCandidateSide = currentSide;
-                        crossingCandidateFrames = 1;
+                    // Trigger and snapshot the exact frame that detected
+                    // movement. Image saving remains asynchronous.
+                    if (!redLineAlarmActive) {
+                        serialService.triggerHardwareAlarm();
+                        redLineAlarmActive = true;
+                        System.out.println(
+                            "[BORDERGUARD ALARM] Red-line contact detected. Buzzer ON."
+                        );
                     }
 
-                    // Require confirmation in consecutive processed frames.
-                    if (crossingCandidateFrames >= 2) {
-                        if (now - lastAlertTimestamp > 10000) {
-                            saveIntrusionAlertFromFrame(img, posPct, orient);
-                            lastAlertTimestamp = now;
-                        }
+                    queueIntrusionAlertFromFrame(img, posPct, orient);
+                    lastAlertTimestamp = now;
 
-                        previousMotionSide = currentSide;
-                        crossingCandidateSide = 0;
-                        crossingCandidateFrames = 0;
-                    }
-                } else {
-                    crossingCandidateSide = 0;
-                    crossingCandidateFrames = 0;
+                    System.out.printf(
+                        "[BORDERGUARD ALARM] Captured triggering frame. "
+                        + "Line movement=%d, zone=±%d pixels.%n",
+                        lineMotionCount, bandRadius
+                    );
                 }
             }
+
+            if (now - lastMotionDetectedAt > 1800) {
+                if (redLineAlarmActive) {
+                    serialService.stopHardwareAlarm();
+                    redLineAlarmActive = false;
+                    System.out.println(
+                        "[BORDERGUARD ALARM] Movement ended. Buzzer OFF."
+                    );
+                }
+            }
+
+            if (now - lastVisionDiagnosticAt >= 2000) {
+                lastVisionDiagnosticAt = now;
+
+                System.out.printf(
+                    "[BORDERGUARD VISION] size=%dx%d moved=%d/%d "
+                    + "ratio=%.4f lineMoved=%d/%d line=%s:%d%% "
+                    + "band=±%d armed=%s box=%dx%d%n",
+                    w, h, movedCount, rgb.length, motionRatio,
+                    lineMotionCount, lineSampleCount,
+                    orient, posPct, bandRadius, lineZoneArmed,
+                    maxX - minX, maxY - minY
+                );
+            }
         } else {
-            previousMotionSide = 0;
-            crossingCandidateSide = 0;
-            crossingCandidateFrames = 0;
+            lineZoneArmed = true;
+            lastLineMotionAt = 0L;
+            lastMotionDetectedAt = 0L;
         }
 
         prevFullGray = gray;
         prevPrevDim = dim;
+    }
+
+    private void queueIntrusionAlertFromFrame(
+            BufferedImage src, int posPct, String orient) {
+        BufferedImage snapshot = new BufferedImage(
+            src.getWidth(), src.getHeight(), BufferedImage.TYPE_INT_RGB);
+
+        Graphics2D copyGraphics = snapshot.createGraphics();
+        copyGraphics.drawImage(src, 0, 0, null);
+        copyGraphics.dispose();
+
+        try {
+            alertPhotoWriter.execute(
+                () -> saveIntrusionAlertFromFrame(snapshot, posPct, orient)
+            );
+        } catch (RejectedExecutionException e) {
+            System.err.println(
+                "[BORDERGUARD ALERT] Photo task could not be queued."
+            );
+        }
     }
 
     private void saveIntrusionAlertFromFrame(BufferedImage src, int posPct, String orient) {
@@ -321,8 +440,6 @@ public class DashboardController {
             record.put("photoUrl", "/alert-images/" + fileName);
             alerts.add(0, record);
 
-            serialService.triggerHardwareAlarm();
-
         } catch (Exception e) {
             System.err.println("Could not save intrusion photo: " + e.getMessage());
         }
@@ -343,17 +460,11 @@ public class DashboardController {
         }
 
         cameraStatus = status;
-        long now = System.currentTimeMillis();
 
-        if (now - lastVisionCheck > 120) {
-            lastVisionCheck = now;
-            try {
-                BufferedImage img = decodedImage != null
-                    ? decodedImage
-                    : ImageIO.read(new ByteArrayInputStream(jpg));
-
-                if (img != null) checkRedLineCrossing(img);
-            } catch (Exception ignored) {}
+        // Publish the newest frame for background vision processing.
+        // The camera-reading thread does not decode or analyze this frame.
+        if (cameraRunning) {
+            pendingVisionFrame.set(new VisionFrame(jpg, decodedImage));
         }
     }
 

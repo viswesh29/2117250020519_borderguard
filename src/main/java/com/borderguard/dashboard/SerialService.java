@@ -267,48 +267,34 @@ try {
         return Collections.emptyMap();
     }
 
+    // Keep the buzzer active until the detector explicitly sends OFF.
     public void triggerHardwareAlarm() {
         synchronized (writeLock) {
             try {
                 SerialPort port = wroomPort;
 
-                System.out.println(
-                    "[BORDERGUARD ALARM] Trigger requested. port="
-                    + (port != null)
-                    + ", open=" + (port != null && port.isOpen())
-                    + ", connected=" + connected
-                );
+                if (alarmOffTask != null) {
+                    alarmOffTask.cancel(false);
+                    alarmOffTask = null;
+                }
 
                 if (port != null && port.isOpen() && connected) {
-                    byte[] command =
-                        "ALARM_ON\\nBUZZER_ON\\nALARM\\n1\\n"
-                            .getBytes(StandardCharsets.UTF_8);
+                    byte[] command = "ALARM_ON\n"
+                        .getBytes(StandardCharsets.UTF_8);
 
                     int written = port.writeBytes(command, command.length);
 
                     System.out.println(
-                        "[BORDERGUARD ALARM] Sent " + written
-                        + " of " + command.length + " bytes."
-                    );
-
-                    if (alarmOffTask != null) {
-                        alarmOffTask.cancel(false);
-                    }
-
-                    alarmOffTask = alarmScheduler.schedule(
-                        this::stopHardwareAlarm,
-                        2,
-                        TimeUnit.SECONDS
+                        "[BORDERGUARD ALARM] ON command: "
+                        + written + " of " + command.length + " bytes."
                     );
                 } else {
                     System.err.println(
-                        "[BORDERGUARD ALARM] NOT SENT: serial port unavailable."
+                        "[BORDERGUARD ALARM] ON command not sent: port unavailable."
                     );
                 }
             } catch (Exception e) {
-                System.err.println(
-                    "[BORDERGUARD ALARM] " + e.getMessage()
-                );
+                System.err.println("[BORDERGUARD ALARM] " + e.getMessage());
             }
         }
     }
@@ -324,25 +310,22 @@ try {
                 SerialPort port = wroomPort;
 
                 if (port != null && port.isOpen() && connected) {
-                    byte[] command =
-                        "ALARM_OFF\\nBUZZER_OFF\\n"
-                            .getBytes(StandardCharsets.UTF_8);
+                    byte[] command = "ALARM_OFF\n"
+                        .getBytes(StandardCharsets.UTF_8);
 
                     int written = port.writeBytes(command, command.length);
 
                     System.out.println(
-                        "[BORDERGUARD ALARM] Stop command: "
+                        "[BORDERGUARD ALARM] OFF command: "
                         + written + " of " + command.length + " bytes."
                     );
                 } else {
                     System.err.println(
-                        "[BORDERGUARD ALARM] Stop command not sent: port unavailable."
+                        "[BORDERGUARD ALARM] OFF command not sent: port unavailable."
                     );
                 }
             } catch (Exception e) {
-                System.err.println(
-                    "[BORDERGUARD ALARM STOP] " + e.getMessage()
-                );
+                System.err.println("[BORDERGUARD ALARM STOP] " + e.getMessage());
             }
         }
     }
